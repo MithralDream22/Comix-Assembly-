@@ -1,0 +1,65 @@
+{
+  "name": "comix-assembly",
+  "productName": "Comix Assembly",
+  "version": "0.1.0",
+  "description": "Free, open-source comic page planner and assembler: shape panels, script them, fill them with your art and letter them with speech bubbles.",
+  "homepage": "https://github.com/MithralDream22/Comix-Assembly",
+  "author": {
+    "name": "MithralDream22",
+    "email": "MithralDream22@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MithralDream22/Comix-Assembly.git"
+  },
+  "desktopName": "comix-assembly.desktop",
+  "main": "desktop/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "io.github.mithraldream22.ComixAssembly",
+    "productName": "Comix Assembly",
+    "artifactName": "Comix-Assembly-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**",
+      "index.html",
+      "css/**",
+      "js/**",
+      "fonts/**",
+      "icons/**",
+      "LICENSE",
+      "LICENSES/**",
+      "README.md",
+      "!**/*.map"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Graphics",
+      "icon": "icons/icon-512.png",
+      "synopsis": "Plan and assemble comic pages",
+      "executableName": "comix-assembly",
+      "desktop": {
+        "entry": {
+          "Name": "Comix Assembly",
+          "Comment": "Plan comic pages, fill panels with art, letter with speech bubbles",
+          "Keywords": "comic;manga;webcomic;panel;page;speech bubble;lettering;",
+          "StartupWMClass": "comix-assembly"
+        }
+      },
+      "syncDesktopName": true
+    }
+  }
+}
