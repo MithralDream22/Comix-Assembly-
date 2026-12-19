@@ -4,9 +4,9 @@
 import { h, seg, slider, switchEl, colorField, select as selectEl, toast, uid, clone, clamp } from './util.js';
 import { app } from './app.js';
 import { bounds, centroid, tracePath, contains, dist, rotate } from './geom.js';
-import { addAsset, removeAsset, imageOf, assetBlob, isDesktop, STATUSES } from './store.js';
+import { addAsset, removeAsset, imageOf, assetBlob, isDesktop, STATUSES, SHOTS } from './store.js';
 import { drawImg, groupPanel } from './render.js';
-import { SHAPES, FONTS, newBubble, newGroup, body, layout, fontOf, tailTip, hitBubble, hitTailTip, wrapHandle, groupBounds } from './bubbles.js';
+import { SHAPES, FONTS, MAX_BENDS, newBubble, newGroup, newLink, body, fontOf, tailTip, tailAnchor, anchorFromPoint, hitBubble, hitLink, hitTailTip, coreCorners, groupBounds, linkGeometry, pointToUv, bendInsertPoint } from './bubbles.js';
 import { lsGet, lsSet } from './util.js';
 import { state } from './state.js';
 
@@ -152,7 +152,7 @@ export function assembleMode(E) {
     E.commit();
     const { g, b } = sb, bd = body(b);
     const nb = newBubble(0, 0, { ...b, shape: b.shape }, '');
-    Object.assign(nb, { font: b.font, size: b.size, bold: b.bold, italic: b.italic, color: b.color, wrap: b.wrap, align: b.align, pad: b.pad });
+    Object.assign(nb, { font: b.font, size: b.size, bold: b.bold, italic: b.italic, color: b.color, align: b.align, pad: b.pad });
     nb.tail.on = false;
     const s = project.settings, rtl = s.rtl ? -1 : 1;
     if (type === 'merge') { nb.x = b.x + rtl * bd.ext.x * 0.9; nb.y = b.y + bd.ext.y * 1.2; }
@@ -160,7 +160,7 @@ export function assembleMode(E) {
     // the speaker's tail (if it is still the default one) swings to the side away from the chain
     if (b.tail.x == null) b.tail.side = -rtl;
     g.bubbles.push(nb);
-    g.links.push({ a: b.id, b: nb.id, type });
+    g.links.push(newLink(b.id, nb.id, type));
     prefs.link = type; savePrefs();
     E.sel = { group: g.id, bubble: nb.id };
     E.changed(); E.refreshSide();
@@ -172,8 +172,8 @@ export function assembleMode(E) {
     // keep the chain together: bubbles that hung off this one attach to whatever it hung off
     const ins = g.links.filter((l) => l.b === b.id), outs = g.links.filter((l) => l.a === b.id);
     g.links = g.links.filter((l) => l.a !== b.id && l.b !== b.id);
-    if (ins[0]) for (const o of outs) g.links.push({ a: ins[0].a, b: o.b, type: o.type });
-    else if (outs.length > 1) for (const o of outs.slice(1)) g.links.push({ a: outs[0].b, b: o.b, type: o.type });
+    if (ins[0]) for (const o of outs) g.links.push(newLink(ins[0].a, o.b, o.type));
+    else if (outs.length > 1) for (const o of outs.slice(1)) g.links.push(newLink(outs[0].b, o.b, o.type));
     if (!g.bubbles.length) page.groups = page.groups.filter((x) => x !== g);
     E.sel = null; E.changed(); E.refreshSide();
   }
@@ -186,8 +186,45 @@ export function assembleMode(E) {
       if (pn && !contains(pn.pts, p)) continue;
       const b = hitBubble(g, p);
       if (b) return { g, b };
+      const l = hitLink(g, p, 3 / E.view.z);
+      if (l) return { g, b: g.bubbles.find((x) => x.id === l.ln.a) || g.bubbles[0], link: l.ln };
     }
     return null;
+  }
+
+  // ------------------------------------------------------------------ handles of the selected bubble group
+  /** Every draggable handle of the selected group, in priority order. */
+  function groupHandles(g, b) {
+    const out = [];
+    for (const x of g.bubbles) if (x.tail.on) { const T = tailTip(x); out.push({ kind: 'tail', b: x, p: { x: x.x + T.x, y: x.y + T.y } }); }
+    if (b) {
+      if (b.tail.on) { const A = tailAnchor(b); out.push({ kind: 'tailroot', b, p: { x: b.x + A.x, y: b.y + A.y } }); }
+      coreCorners(b).forEach((c, i) => out.push({ kind: 'resize', b, i, p: c }));
+    }
+    for (const ln of g.links) {
+      const geo = linkGeometry(g, ln);
+      if (!geo) continue;
+      geo.bends.forEach((q, i) => out.push({ kind: 'bend', ln, geo, i, p: q }));
+      out.push({ kind: 'anchor', ln, end: 'a', geo, p: geo.aEdge }, { kind: 'anchor', ln, end: 'b', geo, p: geo.bEdge });
+      if ((ln.pts || []).length < MAX_BENDS) { const ins = bendInsertPoint(geo); out.push({ kind: 'addbend', ln, geo, at: ins.at, p: ins.p }); }
+    }
+    return out;
+  }
+  function handleAt(p) {
+    const sb = selBubble();
+    if (!sb) return null;
+    const r = E.hr * 1.3;
+    return groupHandles(sb.g, sb.b).find((hd) => dist(hd.p, p) <= r) || null;
+  }
+  /** Insert a bend point where the user double-clicked on a connector (kept in order along the curve). */
+  function addBendAt(g, ln, geo, p) {
+    if ((ln.pts || []).length >= MAX_BENDS) { toast(`A link can have up to ${MAX_BENDS} bend points`); return; }
+    const near = (q) => { let bi = 0, bd = Infinity; geo.line.forEach((s, i) => { const d = dist(s, q); if (d < bd) { bd = d; bi = i; } }); return bi; };
+    const at = near(p), idx = geo.bends.filter((q) => near(q) < at).length;
+    E.commit();
+    ln.pts = ln.pts || [];
+    ln.pts.splice(idx, 0, pointToUv(geo.A, geo.B, p));
+    E.changed(); E.refreshSide();
   }
 
   // inline text editing
@@ -198,7 +235,7 @@ export function assembleMode(E) {
     E.editing = b.id;
     E.stage.append(ta);
     const place = () => {
-      const L = layout(b), z = E.view.z, c = E.toScreen({ x: b.x, y: b.y });
+      const L = body(b).L, z = E.view.z, c = E.toScreen({ x: b.x, y: b.y });
       Object.assign(ta.style, {
         font: fontOf({ ...b, size: b.size * z }), color: b.color, lineHeight: (L.lh * z) + 'px',
         width: Math.max(L.w, b.size * 2) * z + 8 + 'px', height: Math.max(L.h, L.lh) * z + 4 + 'px',
@@ -238,10 +275,22 @@ export function assembleMode(E) {
     if (E.tool === 'bubble') { const hit = hitGroups(p); if (hit) { E.sel = { group: hit.g.id, bubble: hit.b.id }; E.refreshSide(); startEdit(hit.g, hit.b); return; } addBubbleAt(p); E.setTool('select'); return; }
     // handles of the current selection first
     const sb = selBubble();
-    if (sb) {
-      const t = hitTailTip(sb.g, p, E.hr * 1.4);
-      if (t) { drag = { kind: 'tail', g: sb.g, b: t, moved: false }; E.sel = { group: sb.g.id, bubble: t.id }; return; }
-      if (sb.b) { const wh = wrapHandle(sb.b); if (dist(wh, p) <= E.hr * 1.4) { drag = { kind: 'wrap', b: sb.b, p0: p, w0: sb.b.wrap, moved: false }; return; } }
+    const hd = handleAt(p);
+    if (hd) {
+      if (hd.kind === 'tail') { E.sel = { group: sb.g.id, bubble: hd.b.id }; drag = { kind: 'tail', g: sb.g, b: hd.b, moved: false }; E.redraw(); return; }
+      if (hd.kind === 'resize') {
+        const cs = coreCorners(hd.b), F = cs[(hd.i + 2) % 4];
+        drag = { kind: 'resize', b: hd.b, F, sx: hd.i === 1 || hd.i === 2 ? 1 : -1, sy: hd.i >= 2 ? 1 : -1, p0: p, moved: false };
+        return;
+      }
+      if (hd.kind === 'addbend') {
+        E.commit(); hd.ln.pts = hd.ln.pts || [];
+        hd.ln.pts.splice(hd.at, 0, pointToUv(hd.geo.A, hd.geo.B, hd.p));
+        drag = { kind: 'bend', g: sb.g, ln: hd.ln, i: hd.at, moved: true };
+        E.changed(); return;
+      }
+      drag = { ...hd, g: sb.g, kind: hd.kind, p0: p, moved: false };
+      return;
     }
     const si = selImg();
     if (si?.im) {
@@ -302,9 +351,22 @@ export function assembleMode(E) {
       if (d.g.place === 'below') { const pn = E.panelAt({ x: d.b.x, y: d.b.y }); if (pn) d.g.panel = pn.id; }
     } else if (d.kind === 'tail') {
       d.b.tail.x = Math.round(p.x - d.b.x); d.b.tail.y = Math.round(p.y - d.b.y); d.b.tail.on = true;
-    } else if (d.kind === 'wrap') {
-      const bd = body(d.b), L = layout(d.b);
-      d.b.wrap = Math.round(clamp(d.w0 + (p.x - d.p0.x) * 2 * (L.w / Math.max(1, bd.ext.x * 2)), d.b.size * 1.5, 6000));
+    } else if (d.kind === 'tailroot') {
+      d.b.tail.root = anchorFromPoint(d.b, p);
+    } else if (d.kind === 'resize') {
+      // the opposite corner stays put; the text rewraps to the width; the padding is the minimum
+      const b = d.b, ox = b.x, oy = b.y;
+      b.w = Math.max(b.size, Math.abs(p.x - d.F.x)); b.h = Math.max(b.size, Math.abs(p.y - d.F.y));
+      const core = body(b).core;
+      b.w = Math.round(core.w); b.h = Math.round(core.h);
+      b.x = Math.round(d.F.x + (d.sx * core.w) / 2); b.y = Math.round(d.F.y + (d.sy * core.h) / 2);
+      if (b.tail.x != null) { b.tail.x -= b.x - ox; b.tail.y -= b.y - oy; }
+    } else if (d.kind === 'bend') {
+      const geo = linkGeometry(d.g, d.ln);
+      if (geo) d.ln.pts[d.i] = pointToUv(geo.A, geo.B, p);
+    } else if (d.kind === 'anchor') {
+      const geo = linkGeometry(d.g, d.ln);
+      if (geo) { if (d.end === 'a') d.ln.ra = anchorFromPoint(geo.A, p); else d.ln.rb = anchorFromPoint(geo.B, p); }
     }
     E.redraw();
     if (editor) editor.place();
@@ -314,6 +376,18 @@ export function assembleMode(E) {
     if (d?.moved) { E.changed(); E.refreshSide(); }
   }
   function dbl(p) {
+    const hd = handleAt(p);
+    if (hd) {
+      E.commit();
+      if (hd.kind === 'tailroot') { hd.b.tail.root = null; toast('Tail starts at its automatic spot again'); }
+      else if (hd.kind === 'resize') { hd.b.w = null; hd.b.h = null; toast('Bubble back to automatic size'); }
+      else if (hd.kind === 'bend') hd.ln.pts.splice(hd.i, 1);
+      else if (hd.kind === 'anchor') { if (hd.end === 'a') hd.ln.ra = null; else hd.ln.rb = null; }
+      else if (hd.kind === 'tail') { hd.b.tail.x = null; hd.b.tail.y = null; }
+      E.changed(); E.refreshSide(); return true;
+    }
+    const sb = selBubble();
+    if (sb) { const l = hitLink(sb.g, p, 3 / E.view.z); if (l && !hitBubble(sb.g, p)) { addBendAt(sb.g, l.ln, l.geo, p); return true; } }
     const hit = hitGroups(p);
     if (hit) { E.sel = { group: hit.g.id, bubble: hit.b.id }; E.refreshSide(); startEdit(hit.g, hit.b); return true; }
     const pn = E.panelAt(p);
@@ -325,8 +399,8 @@ export function assembleMode(E) {
     if (E.tool === 'bubble') { E.canvas.style.cursor = 'text'; return; }
     const sb = selBubble(), si = selImg();
     let cur = '';
-    if (sb && hitTailTip(sb.g, p, E.hr * 1.4)) cur = 'crosshair';
-    else if (sb?.b && dist(wrapHandle(sb.b), p) <= E.hr * 1.4) cur = 'ew-resize';
+    const hd = handleAt(p);
+    if (hd) cur = { tail: 'crosshair', resize: hd.i % 2 ? 'nesw-resize' : 'nwse-resize', addbend: 'copy' }[hd.kind] || 'grab';
     else if (si?.im && dist(rotKnob(si.im), p) <= E.hr * 1.4) cur = 'grab';
     else if (si?.im && imgCorners(si.im).some((c) => dist(c, p) <= E.hr * 1.4)) cur = 'nwse-resize';
     else if (hitGroups(p)) cur = 'move';
@@ -387,13 +461,77 @@ export function assembleMode(E) {
       ctx.save(); ctx.strokeStyle = 'rgba(255,61,154,.7)'; ctx.lineWidth = 1 / z; ctx.setLineDash([6 / z, 4 / z]); ctx.strokeRect(B.x, B.y, B.w, B.h); ctx.restore();
       for (const b of sb.g.bubbles) {
         const bd = body(b), on = b === sb.b;
-        ctx.save(); ctx.translate(b.x, b.y); ctx.strokeStyle = on ? '#ff3d9a' : 'rgba(255,61,154,.45)'; ctx.lineWidth = (on ? 2 : 1) / z; ctx.setLineDash(on ? [] : [4 / z, 4 / z]);
-        ctx.strokeRect(-bd.ext.x, -bd.ext.y, bd.ext.x * 2, bd.ext.y * 2); ctx.restore();
-        if (b.tail.on) { const T = tailTip(b); ctx.save(); ctx.fillStyle = '#ff3d9a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / z; ctx.beginPath(); ctx.arc(b.x + T.x, b.y + T.y, E.hr * 0.75, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore(); }
-        if (on) { const w = wrapHandle(b), r = E.hr * 0.7; ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 2 / z; ctx.fillRect(w.x - r * 0.6, w.y - r * 1.4, r * 1.2, r * 2.8); ctx.strokeRect(w.x - r * 0.6, w.y - r * 1.4, r * 1.2, r * 2.8); ctx.restore(); }
+        ctx.save(); ctx.translate(b.x, b.y); ctx.strokeStyle = on ? '#ff3d9a' : 'rgba(255,61,154,.45)'; ctx.lineWidth = (on ? 1.5 : 1) / z; ctx.setLineDash([4 / z, 4 / z]);
+        ctx.strokeRect(-bd.core.w / 2, -bd.core.h / 2, bd.core.w, bd.core.h);
+        if (on) { // the text block plus the minimum padding: the bubble can't get smaller than this
+          ctx.strokeStyle = 'rgba(80,140,255,.55)'; ctx.setLineDash([2 / z, 3 / z]);
+          ctx.strokeRect(-bd.L.w / 2, -bd.L.h / 2, bd.L.w, bd.L.h);
+        }
+        ctx.restore();
       }
+      drawHandles(ctx, groupHandles(sb.g, sb.b));
       if (sb.g.place === 'below') { const pn = groupPanel(page, sb.g); if (pn) { ctx.save(); ctx.strokeStyle = 'rgba(80,140,255,.9)'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]); tracePath(ctx, pn.pts); ctx.stroke(); ctx.restore(); } }
     }
+  }
+
+  function drawHandles(ctx, list) {
+    const z = E.view.z, r = E.hr * 0.75;
+    for (const hd of list) {
+      const { x, y } = hd.p;
+      ctx.save(); ctx.lineWidth = 2 / z;
+      if (hd.kind === 'tail') { ctx.fillStyle = '#ff3d9a'; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      else if (hd.kind === 'tailroot' || hd.kind === 'anchor') {
+        const set = hd.kind === 'tailroot' ? !!hd.b.tail.root : !!(hd.end === 'a' ? hd.ln.ra : hd.ln.rb);
+        ctx.fillStyle = set ? '#ffc21a' : 'rgba(255,194,26,.45)'; ctx.strokeStyle = '#333';
+        ctx.beginPath(); ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.2, y); ctx.lineTo(x, y + r * 1.2); ctx.lineTo(x - r * 1.2, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (hd.kind === 'resize') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ff3d9a'; ctx.fillRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6); ctx.strokeRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6); }
+      else if (hd.kind === 'bend') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2f7bff'; ctx.beginPath(); ctx.arc(x, y, r * 0.85, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      else if (hd.kind === 'addbend') {
+        ctx.fillStyle = 'rgba(47,123,255,.85)'; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r * 0.75, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - r * 0.4, y); ctx.lineTo(x + r * 0.4, y); ctx.moveTo(x, y - r * 0.4); ctx.lineTo(x, y + r * 0.4); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // ------------------------------------------------------------------ the panel's script (from Plan)
+  /** Dialogue lines → [{who, text}]. "NAME: line" keeps the name apart; anything else is the line itself. */
+  const dialogueLines = (pn) => String(pn.dialogue || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = /^([^:]{1,30}):\s*(.+)$/.exec(l);
+    return m ? { who: m[1].trim(), text: m[2].trim() } : { who: '', text: l };
+  });
+  function bubbleFromLine(pn, ln, k) {
+    E.commit();
+    const st0 = bubbleStyle(), b0 = bounds(pn.pts), who = ln.who.toUpperCase();
+    if (who === 'CAPTION' || who === 'CAP') st0.shape = 'rect';
+    if (who === 'SFX') { st0.shape = 'burst'; st0.font = 'Bangers'; }
+    // stack the bubbles down the panel in reading order
+    const used = page.groups.filter((g) => g.fromPanel === pn.id).length;
+    const x = b0.x + b0.w * (project.settings.rtl ? 0.62 : 0.38), y = b0.y + Math.min(b0.h * 0.2, 260) + used * Math.min(b0.h * 0.22, 240);
+    const b = newBubble(x, y, st0, ln.text);
+    if (st0.shape === 'rect') b.tail.on = false;
+    const g = newGroup(b, st0, prefs.place);
+    g.fromPanel = pn.id;
+    if (g.place === 'below') g.panel = pn.id;
+    page.groups.push(g);
+    if (page.status === 'plan' || page.status === 'art') page.status = 'letter';
+    E.sel = { group: g.id, bubble: b.id };
+    E.changed(); E.refreshSide();
+    void k;
+  }
+  function scriptRef(pn) {
+    const shot = SHOTS.find(([c]) => c === pn.shot);
+    const lines = dialogueLines(pn);
+    if (!pn.notes && !lines.length && !shot) return h('div.small.muted', 'Nothing written for this panel yet (Plan → panel descriptions).');
+    return h('div.script-ref',
+      shot ? h('div', h('b', shot[1])) : null,
+      pn.notes ? h('div', pn.notes) : null,
+      lines.length ? h('div.col', { style: { gap: '3px', marginTop: '4px' } }, ...lines.map((ln, k) => {
+        const placed = page.groups.some((g) => g.bubbles.some((b) => b.text.trim() === ln.text));
+        return h('div.row', { style: { alignItems: 'flex-start', gap: '6px' } },
+          h('button.icon-btn.sm', { title: placed ? 'Already on the page — add it again' : 'Put this line in a speech bubble', style: placed ? { opacity: 0.5 } : null, on: { click: () => bubbleFromLine(pn, ln, k) } }, '💬'),
+          h('span', ln.who ? h('b', ln.who + ': ') : null, ln.text));
+      })) : null);
   }
 
   // ------------------------------------------------------------------ side panel
@@ -404,7 +542,7 @@ export function assembleMode(E) {
     if (pn) {
       const n = page.panels.indexOf(pn) + 1;
       el.append(h('div.section', h('div.label', `Panel ${n}`),
-        pn.notes ? h('div.script-ref', pn.notes) : h('div.small.muted', 'No notes for this panel (write them in Plan).'),
+        scriptRef(pn),
         h('div.row.wrap', h('button.btn.small', { on: { click: pickImages } }, '＋ Add image'),
           h('button.btn.small', { title: 'New speech bubble in this panel (T, then click)', on: { click: () => E.setTool('bubble') } }, '💬 Bubble')),
         colorField('Panel background', pn.color || project.settings.panelColor, (v, end) => { if (end) E.commit(); pn.color = v; E.changed(); })));
@@ -426,7 +564,7 @@ export function assembleMode(E) {
         h('div.row', h('span.small.muted', 'Status'), selectEl(STATUSES, page.status, (v) => { page.status = v; app.save(); }, 'Page status')),
         h('p.small.muted', { style: { margin: 0 } }, 'Click a panel, then add an image, or drag images from the library onto panels. Double-click an empty panel to pick a file. Images stay inside their panel; the hidden part shows faintly while selected.'),
         h('p.small.muted', { style: { margin: 0 } }, 'Speech bubbles: press T (or 💬) and click. C chains another bubble to the selected one.')));
-      const notes = page.panels.map((pn, i) => pn.notes ? h('div.row', { style: { alignItems: 'flex-start' } }, h('span.badge', i + 1), h('div.script-ref.grow', pn.notes)) : null).filter(Boolean);
+      const notes = page.panels.map((pn, i) => (pn.notes || pn.dialogue || pn.shot) ? h('div.row', { style: { alignItems: 'flex-start' } }, h('span.badge', i + 1), h('div.grow', scriptRef(pn))) : null).filter(Boolean);
       if (notes.length) el.append(h('div.section', h('div.label', 'Script for this page'), ...notes));
     }
     if (page.groups.length) {
@@ -473,7 +611,10 @@ export function assembleMode(E) {
       slider('Outline', 0, 20, 0.5, g.strokeW, ch('gsw', (v) => { g.strokeW = v; }), (v) => v + 'px'),
       g.links.length ? h('div.col', { style: { gap: '4px' } }, h('div.label', 'Links'), ...g.links.map((ln) => {
         const ia = g.bubbles.findIndex((x) => x.id === ln.a) + 1, ib = g.bubbles.findIndex((x) => x.id === ln.b) + 1;
-        return h('div.row', h('span.small', `${ia} → ${ib}`), seg([['trail', 'Trail'], ['merge', 'Merge']], ln.type, (v) => { E.commit(); ln.type = v; prefs.link = v; savePrefs(); E.changed(); }),
+        const shaped = (ln.pts || []).length || ln.ra || ln.rb;
+        return h('div.row.wrap', h('span.small', `${ia} → ${ib}`), seg([['trail', 'Trail'], ['merge', 'Merge']], ln.type, (v) => { E.commit(); ln.type = v; prefs.link = v; savePrefs(); E.changed(); }),
+          h('button.icon-btn.sm', { title: `Add a bend point (up to ${MAX_BENDS})`, disabled: (ln.pts || []).length >= MAX_BENDS, on: { click: () => { const geo = linkGeometry(g, ln); if (!geo) return; const ins = bendInsertPoint(geo); E.commit(); ln.pts = ln.pts || []; ln.pts.splice(ins.at, 0, pointToUv(geo.A, geo.B, ins.p)); E.changed(); E.refreshSide(); } } }, '＋'),
+          h('button.icon-btn.sm', { title: 'Straight again: remove bend points and reset where it meets the bubbles', disabled: !shaped, on: { click: () => { E.commit(); ln.pts = []; ln.ra = null; ln.rb = null; E.changed(); E.refreshSide(); } } }, '↺'),
           h('button.icon-btn.sm', { title: 'Unlink: the second bubble becomes its own group', on: { click: () => unlink(g, ln) } }, '✂'));
       })) : null,
       h('div.row.wrap',
@@ -491,13 +632,16 @@ export function assembleMode(E) {
         h('button.btn.small' + (b.italic ? '.on' : ''), { on: { click: () => { E.commit(); b.italic = !b.italic; rememberStyle(b, g); E.changed(); E.refreshSide(); } } }, h('i', 'I')),
         seg([['center', 'Centre'], ['left', 'Left']], b.align, (v) => { E.commit(); b.align = v; E.changed(); }),
         colorField('Text', b.color, ch('bcolor', (v) => { b.color = v; }))),
-      slider('Padding', 0, 2, 0.05, b.pad, ch('pad', (v) => { b.pad = v; }), (v) => v.toFixed(2)),
+      slider('Min. padding', 0, 2, 0.05, b.pad, ch('pad', (v) => { b.pad = v; }), (v) => v.toFixed(2)),
+      h('div.row.wrap', h('span.small.muted', b.w ? `Size ${Math.round(body(b).core.w)} × ${Math.round(body(b).core.h)} px` : 'Size: automatic'),
+        b.w ? h('button.btn.small', { title: 'Let the bubble fit its text again (or double-click a corner)', on: { click: () => { E.commit(); b.w = null; b.h = null; E.changed(); E.refreshSide(); } } }, '↺ Auto size') : null),
       h('div.label', 'Tail'),
       h('div.row.wrap', switchEl('Tail', b.tail.on, (v) => { E.commit(); b.tail.on = v; E.changed(); E.refreshSide(); }),
-        h('button.btn.small', { title: 'Back to the default tail, sized to the bubble', on: { click: () => { E.commit(); b.tail = { on: true, x: null, y: null, w: 1, curve: 0.3, side: b.tail.side || 1 }; E.changed(); E.refreshSide(); } } }, '↺ Default')),
+        h('button.btn.small', { title: 'Back to the default tail, sized to the bubble', on: { click: () => { E.commit(); b.tail = { on: true, x: null, y: null, w: 1, curve: 0.2, root: null, side: b.tail.side || 1 }; E.changed(); E.refreshSide(); } } }, '↺ Default'),
+        b.tail.root ? h('button.btn.small', { title: 'Let the tail leave the bubble at its automatic spot again (or double-click the yellow diamond)', on: { click: () => { E.commit(); b.tail.root = null; E.changed(); E.refreshSide(); } } }, '↺ Start point') : null),
       b.tail.on ? slider('Width', 0.2, 3, 0.05, b.tail.w ?? 1, ch('tw', (v) => { b.tail.w = v; }), (v) => '×' + v.toFixed(2)) : null,
-      b.tail.on && b.shape !== 'cloud' ? slider('Curve', -1.5, 1.5, 0.05, b.tail.curve ?? 0.3, ch('tc', (v) => { b.tail.curve = v; }), (v) => v.toFixed(2)) : null,
-      h('p.small.muted', { style: { margin: 0 } }, 'Drag the pink dot to aim the tail; it keeps pointing there when you move the bubble. Drag the bar on the right to change the line width. Double-click to type. Shift-drag moves the whole group.'),
+      b.tail.on && b.shape !== 'cloud' ? slider('Curve', -1, 1, 0.05, b.tail.curve ?? 0.2, ch('tc', (v) => { b.tail.curve = v; }), (v) => v.toFixed(2)) : null,
+      h('p.small.muted', { style: { margin: 0 } }, 'Corners: resize (the text rewraps; it never gets closer to the edge than the minimum padding). Pink dot: aim the tail. Yellow diamond: where the tail or a link leaves the bubble. Blue ＋ on a link: add a bend point (or double-click the link); drag bend points to shape it. Double-click a handle to reset it. Double-click the bubble to type; Shift-drag moves the whole group.'),
       h('div.row.wrap', h('button.btn.small.danger', { on: { click: () => deleteBubble(g, b) } }, '🗑 Delete bubble'),
         g.bubbles.length > 1 ? h('button.btn.small.danger', { on: { click: () => { E.commit(); page.groups = page.groups.filter((x) => x !== g); E.sel = null; E.changed(); E.refreshSide(); } } }, '🗑 Whole group') : null)));
   }

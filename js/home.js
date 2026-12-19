@@ -205,7 +205,7 @@ export async function projectSettings(p) {
     const k = Math.min(sx, sy);
     for (const pg of p.pages) {
       for (const pn of pg.panels) { pn.pts = pn.pts.map((q) => ({ x: q.x * sx, y: q.y * sy })); for (const im of pn.imgs) { im.x *= sx; im.y *= sy; im.s *= k; } }
-      for (const g of pg.groups) for (const b of g.bubbles) { b.x *= sx; b.y *= sy; b.size = Math.round(b.size * k); b.wrap *= k; if (b.tail.x != null) { b.tail.x *= k; b.tail.y *= k; } }
+      for (const g of pg.groups) for (const b of g.bubbles) { b.x *= sx; b.y *= sy; b.size = Math.round(b.size * k); if (b.w) { b.w *= k; b.h = (b.h || 0) * k || null; } if (b.tail.x != null) { b.tail.x *= k; b.tail.y *= k; } }
     }
   }
   p.settings = normalize({ settings: s }).settings;
@@ -238,6 +238,6 @@ export async function appSettings() {
       h('kbd', 'V'), 'Select / move', h('kbd', 'P'), 'Draw a new panel', h('kbd', 'K'), 'Split a panel with a cut', h('kbd', 'T'), 'Speech bubble', h('kbd', 'C'), 'Chain a bubble to the selected one',
       h('kbd', 'Ctrl Z / Ctrl Shift Z'), 'Undo / redo', h('kbd', 'Del'), 'Delete the selection', h('kbd', 'Ctrl D'), 'Duplicate the selection',
       h('kbd', 'Arrows'), 'Nudge (Shift: 10×)', h('kbd', '[ ]'), 'Rotate an image (Shift: 15°)', h('kbd', 'F'), 'Flip an image', h('kbd', 'Space + drag / middle drag'), 'Pan',
-      h('kbd', 'Ctrl + wheel'), 'Zoom', h('kbd', '0'), 'Fit the page', h('kbd', 'PgUp / PgDn'), 'Previous / next page', h('kbd', 'Alt'), 'Turn snapping off while dragging'),
+      h('kbd', 'Wheel'), 'Zoom at the pointer', h('kbd', 'Shift / Alt + wheel'), 'Pan sideways / up and down', h('kbd', '0'), 'Fit the page', h('kbd', 'PgUp / PgDn'), 'Previous / next page', h('kbd', 'Alt'), 'Turn snapping off while dragging'),
   ], [{ label: 'Close', primary: true, value: true }], { wide: true });
 }

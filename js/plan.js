@@ -5,7 +5,7 @@ import { app } from './app.js';
 import { state, setSettings } from './state.js';
 import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains } from './geom.js';
 import { gutterOf } from './render.js';
-import { newPanel, STATUSES } from './store.js';
+import { newPanel, STATUSES, SHOTS } from './store.js';
 import { saveUserLayout, deleteUserLayout } from './layouts.js';
 import { presetGrid } from './home.js';
 
@@ -159,13 +159,13 @@ export function planMode(E) {
   }
   function applyLayout(polys) {
     const old = page.panels;
-    const lost = old.slice(polys.length).filter((pn) => pn.notes.trim() || pn.imgs.length);
+    const lost = old.slice(polys.length).filter((pn) => pn.notes.trim() || (pn.dialogue || '').trim() || pn.imgs.length);
     const go = () => {
       E.commit();
       page.panels = polys.map((pts, i) => {
         const pn = newPanel(clone(pts)), o = old[i];
         if (o) {
-          pn.id = o.id; pn.notes = o.notes; pn.color = o.color;
+          pn.id = o.id; pn.notes = o.notes; pn.shot = o.shot || ''; pn.dialogue = o.dialogue || ''; pn.color = o.color;
           const c0 = centroid(o.pts), c1 = centroid(pts);
           pn.imgs = o.imgs.map((im) => ({ ...im, x: im.x + c1.x - c0.x, y: im.y + c1.y - c0.y }));
         }
@@ -325,6 +325,12 @@ export function planMode(E) {
       ctx.beginPath(); ctx.arc(at.x, at.y, r, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = `800 ${r * 1.1}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(i + 1), at.x, at.y + r * 0.05);
+      if (pn.shot) {
+        const fs = r * 0.62; ctx.font = `800 ${fs}px system-ui, sans-serif`;
+        const tw = ctx.measureText(pn.shot).width, px = at.x + r + 4 / z, py = at.y - fs * 0.7;
+        ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px, py, tw + fs * 0.8, fs * 1.4, fs * 0.7) : ctx.rect(px, py, tw + fs * 0.8, fs * 1.4); ctx.fill();
+        ctx.fillStyle = 'rgba(40,30,90,.95)'; ctx.textAlign = 'left'; ctx.fillText(pn.shot, px + fs * 0.4, py + fs * 0.75);
+      }
       ctx.restore();
     });
     // selected panel
@@ -364,57 +370,61 @@ export function planMode(E) {
 
   // ------------------------------------------------------------------ side panel
   function scrollNote(pn) {
-    E.side.querySelectorAll('.panel-note').forEach((c) => c.classList.toggle('sel', c.dataset.id === pn?.id));
-    E.side.querySelector(`.panel-note[data-id="${pn?.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    E.side.querySelectorAll('.panel-card').forEach((c) => c.classList.toggle('sel', c.dataset.id === pn?.id));
+    E.side.querySelector(`.panel-card[data-id="${pn?.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
+  /** Text boxes grow with what is written in them. */
+  const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, 40) + 'px'; };
+  const autoGrow = (ta) => { requestAnimationFrame(() => grow(ta)); ta.addEventListener('input', () => grow(ta)); return ta; };
   function side(el) {
     const s = E.s, selPn = E.panel(E.sel?.panel);
+    // page: one compact block; notes fold away
     el.append(h('div.section',
-      h('div.label', 'Page'),
-      h('input.input', { value: page.name, dataset: { key: 'pg-name' }, on: { input: (e) => { page.name = e.target.value; app.save(); app.refreshTop(); } } }),
-      h('div.row', h('span.small.muted', 'Status'), selectEl(STATUSES, page.status, (v) => { page.status = v; app.save(); }, 'Page status')),
-      h('textarea.input', { placeholder: 'Page notes: beats, mood, what this page has to do…', value: page.notes, dataset: { key: 'pg-notes' }, on: { input: (e) => { page.notes = e.target.value; app.save(); } } })));
-
-    const layoutBox = h('details', { open: page.panels.length <= 1 }, h('summary.label', { style: { cursor: 'pointer' } }, 'Layouts'),
-      h('div', { style: { marginTop: '8px' } }, presetGrid(E.project, applyLayout, { onDelete: (ul) => { deleteUserLayout(ul.id); E.refreshSide(); } })),
-      h('div.row', { style: { marginTop: '6px' } }, h('button.btn.small', { on: { click: async () => { const n = await prompt('Save layout', 'My layout', 'Saved layouts are available in every comic.'); if (n) { saveUserLayout(n, page.panels, s); toast('Layout saved'); E.refreshSide(); } } } }, '★ Save this layout'),
-        h('span.small.muted', 'Notes and art carry over by panel number.')));
-    el.append(h('div.section', layoutBox));
-
-    const tools = h('div.section', h('div.label', 'Panels'),
+      h('div.row', h('input.input.grow', { value: page.name, title: 'Page name', dataset: { key: 'pg-name' }, on: { input: (e) => { page.name = e.target.value; app.save(); app.refreshTop(); } } }),
+        (() => { const st = selectEl(STATUSES, page.status, (v) => { page.status = v; app.save(); }, 'Page status'); st.style.width = 'auto'; return st; })()),
+      h('details', { open: !!page.notes },
+        h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Page notes' + (page.notes ? '' : ' (beats, mood, page turn…)')),
+        autoGrow(h('textarea.input', { placeholder: 'What this page has to do: beats, mood, the page-turn reveal…', value: page.notes, dataset: { key: 'pg-notes' }, style: { marginTop: '6px' }, on: { input: (e) => { page.notes = e.target.value; app.save(); } } }))),
+      h('details', { open: page.panels.length <= 1 }, h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Layouts'),
+        h('div', { style: { marginTop: '8px' } }, presetGrid(E.project, applyLayout, { onDelete: (ul) => { deleteUserLayout(ul.id); E.refreshSide(); } })),
+        h('div.row', { style: { marginTop: '6px' } }, h('button.btn.small', { on: { click: async () => { const n = await prompt('Save layout', 'My layout', 'Saved layouts are available in every comic.'); if (n) { saveUserLayout(n, page.panels, s); toast('Layout saved'); E.refreshSide(); } } } }, '★ Save this layout'),
+          h('span.small.muted', 'Descriptions and art carry over by panel number.'))),
       h('div.row.wrap',
-        h('button.btn.small', { title: 'Add a panel in the free space at the bottom (or drag on an empty area of the page)', on: { click: addPanelSmart } }, '＋ Add panel'),
+        h('button.btn.small', { title: 'Add a panel in the free space at the bottom (or drag on an empty area of the page)', on: { click: addPanelSmart } }, '＋ Panel'),
         h('button.btn.small' + (E.tool === 'split' ? '.on' : ''), { title: 'Draw a cut across panels to split them (K)', on: { click: () => E.setTool(E.tool === 'split' ? 'select' : 'split') } }, '✂ Cut'),
-        h('button.btn.small', { title: 'Number panels top to bottom, ' + (s.rtl ? 'right to left' : 'left to right'), on: { click: renumber } }, '⇅ Renumber')));
-    if (selPn) {
-      const n = page.panels.indexOf(selPn) + 1;
-      tools.append(h('div.row.wrap',
-        h('span.small', { style: { fontWeight: 700 } }, `Panel ${n}:`),
-        h('button.btn.small', { title: 'Split into 2 rows', on: { click: () => splitN(selPn, false, 2) } }, '⬒ 2'),
-        h('button.btn.small', { title: 'Split into 3 rows', on: { click: () => splitN(selPn, false, 3) } }, '☰ 3'),
-        h('button.btn.small', { title: 'Split into 2 columns', on: { click: () => splitN(selPn, true, 2) } }, '◫ 2'),
-        h('button.btn.small', { title: 'Split into 3 columns', on: { click: () => splitN(selPn, true, 3) } }, '▥ 3'),
-        isRect(selPn.pts) ? null : h('button.btn.small', { title: 'Back to a straight rectangle', on: { click: () => { E.commit(); const b = bounds(selPn.pts); selPn.pts = rectPts(b.x, b.y, b.w, b.h); E.changed(); E.refreshSide(); } } }, '▭ Straighten'),
-        h('button.btn.small.danger', { title: 'Delete panel (Del)', on: { click: () => deletePanel(selPn) } }, '🗑')));
-    }
-    tools.append(h('p.small.muted', { style: { margin: 0 } }, 'Drag on an empty area to add a panel. Drag a panel to move it, an edge to resize, a corner to reshape. Double-click an edge to add a corner (Delete removes a selected corner). Hold Alt to stop snapping.'));
-    el.append(tools);
+        h('button.btn.small', { title: 'Number panels top to bottom, ' + (s.rtl ? 'right to left' : 'left to right'), on: { click: renumber } }, '⇅ Renumber'),
+        selPn ? h('span.small.muted', { style: { marginLeft: 'auto' } }, `Panel ${page.panels.indexOf(selPn) + 1}:`) : null,
+        selPn ? h('button.icon-btn.sm', { title: 'Split into 2 rows', on: { click: () => splitN(selPn, false, 2) } }, '⬒') : null,
+        selPn ? h('button.icon-btn.sm', { title: 'Split into 2 columns', on: { click: () => splitN(selPn, true, 2) } }, '◫') : null,
+        selPn ? h('button.icon-btn.sm', { title: 'Split into 3 rows', on: { click: () => splitN(selPn, false, 3) } }, '☰') : null,
+        selPn ? h('button.icon-btn.sm', { title: 'Split into 3 columns', on: { click: () => splitN(selPn, true, 3) } }, '▥') : null,
+        selPn && !isRect(selPn.pts) ? h('button.icon-btn.sm', { title: 'Back to a straight rectangle', on: { click: () => { E.commit(); const b = bounds(selPn.pts); selPn.pts = rectPts(b.x, b.y, b.w, b.h); E.changed(); E.refreshSide(); } } }, '▭') : null,
+        selPn ? h('button.icon-btn.sm', { title: 'Delete panel (Del)', on: { click: () => deletePanel(selPn) } }, '🗑') : null)));
 
+    // the panel descriptions: the main thing here
     page.panels.forEach((pn, i) => {
-      el.append(h('div.panel-note' + (pn === selPn ? '.sel' : ''), { dataset: { id: pn.id } },
-        h('div.col', { style: { gap: '4px', alignItems: 'center' } },
+      const focusMe = () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); } };
+      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${l} (${c})`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); }, 'Shot type');
+      shot.classList.add('shot-select'); shot.addEventListener('focus', focusMe);
+      el.append(h('div.panel-card' + (pn === selPn ? '.sel' : ''), { dataset: { id: pn.id } },
+        h('div.panel-card-head',
           h('div.n', { title: 'Select panel', on: { click: () => { E.sel = { panel: pn.id }; E.refreshSide(); E.redraw(); } } }, i + 1),
-          h('button.icon-btn.sm', { title: 'Move up in reading order', disabled: i === 0, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i - 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▲'),
-          h('button.icon-btn.sm', { title: 'Move down in reading order', disabled: i === page.panels.length - 1, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i + 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▼')),
-        h('textarea.input', {
-          placeholder: `What happens in panel ${i + 1}? Shot, action, dialogue…`, value: pn.notes, dataset: { key: 'note-' + pn.id },
-          on: {
-            input: (e) => { pn.notes = e.target.value; app.save(); },
-            focus: () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); } },
-          },
-        })));
+          shot,
+          h('span.grow'),
+          h('button.icon-btn.sm', { title: 'Earlier in reading order', disabled: i === 0, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i - 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▲'),
+          h('button.icon-btn.sm', { title: 'Later in reading order', disabled: i === page.panels.length - 1, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i + 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▼')),
+        autoGrow(h('textarea.input.desc', {
+          placeholder: 'What we see: setting, who is where, the action, the mood…', value: pn.notes, dataset: { key: 'note-' + pn.id },
+          on: { input: (e) => { pn.notes = e.target.value; app.save(); }, focus: focusMe },
+        })),
+        autoGrow(h('textarea.input.dialogue', {
+          placeholder: 'Dialogue, one line each — NAME: line  ·  CAPTION: …  ·  SFX: …', value: pn.dialogue || '', dataset: { key: 'dlg-' + pn.id },
+          title: 'In Assemble, each line can become a speech bubble with one click',
+          on: { input: (e) => { pn.dialogue = e.target.value; app.save(); }, focus: focusMe },
+        }))));
     });
-    if (!page.panels.length) el.append(h('div.empty', 'No panels yet — pick a layout or drag on the page.'));
+    if (!page.panels.length) el.append(h('div.empty', 'No panels yet — open Layouts or drag on the page.'));
+    else el.append(h('p.small.muted', { style: { margin: '0 2px' } }, 'Drag on empty space for a new panel; drag a panel, an edge or a corner to shape it. Double-click an edge to add a corner. Alt: no snapping.'));
   }
 
   return {

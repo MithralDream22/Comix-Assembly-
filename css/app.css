@@ -141,6 +141,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .panel-note .n { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font-weight: 800; cursor: pointer; }
 .panel-note textarea { min-height: 58px; }
 .panel-note .tools { display: flex; gap: 2px; justify-content: flex-end; }
+.panel-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card, var(--field)); }
+.panel-card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.panel-card-head { display: flex; align-items: center; gap: 6px; }
+.panel-card .n { width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font-weight: 800; cursor: pointer; }
+.panel-card .shot-select { width: auto; max-width: 210px; min-height: 28px; padding: 2px 6px; font-size: 12.5px; }
+.panel-card textarea { resize: none; overflow: hidden; min-height: 40px; }
+.panel-card textarea.desc { min-height: 64px; font-size: 14px; }
+.panel-card textarea.dialogue { font-size: 13px; border-style: dashed; }
+details > summary { list-style-position: inside; }
 .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; }
 .preset { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; padding: 6px 4px; border-radius: 8px; border: 1px solid transparent; font-size: 11px; color: var(--muted); text-align: center; position: relative; }
 .preset:hover { border-color: var(--accent); background: var(--field); color: var(--text); }
@@ -154,7 +163,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .layer-row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shape-btns { display: flex; flex-wrap: wrap; gap: 4px; }
 .shape-btns .icon-btn { border: 1px solid var(--line); }
-.script-ref { font-size: 12.5px; color: var(--muted); white-space: pre-wrap; border-left: 3px solid var(--accent); padding: 2px 0 2px 8px; max-height: 120px; overflow: auto; }
+.script-ref { font-size: 12.5px; color: var(--muted); white-space: pre-wrap; border-left: 3px solid var(--accent); padding: 2px 0 2px 8px; max-height: 260px; overflow: auto; }
+.script-ref b { color: var(--text); }
 
 /* ---------------------------------------------------------------- modal, toast */
 .modal-back { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }

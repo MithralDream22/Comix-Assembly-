@@ -22,6 +22,7 @@ FOSS has had an ergonomics problem for decades: the code underneath is solid, bu
 
 | Project | Author(s) | License | Support / donate |
 |---|---|---|---|
+| Speech Bubble plug-in for GIMP — cloud bumps spread evenly by arc length, tapered tail spines, a movable tail start point, bubble size with a minimum padding, automatic line widths aiming for a pleasant bubble shape | MithralDream22 | unpublished; reused by its author | — |
 | [NAI Dreamweaver Studio](https://github.com/MithralDream22/NAI-Dreamweaver-Studio) — speech-bubble shapes (oval, box, cloud, burst, whisper), the Electron desktop shell and AppImage workflow, the look of the controls | MithralDream22 | GPL-3.0 (the parts reused here are relicensed as MIT by their author) | — |
 | [TrueScribe](https://github.com/MithralDream22/TrueScribe) — the themes (gradients and star backdrop) | MithralDream22 | MIT | — |
 | [Electron](https://www.electronjs.org) and [electron-builder](https://www.electron.build) — the Linux desktop app | OpenJS Foundation and contributors; electron-builder contributors | MIT | [OpenJS Foundation](https://openjsf.org) |
@@ -74,7 +75,12 @@ Images are copied in when you add them, so moving or deleting the originals neve
 
 ### Plan: panels and what goes in them
 
-- The page shows numbered panels. On the right, each panel number has a text box for what happens in it: shot, action, dialogue.
+- The page shows numbered panels. On the right, each panel gets a card with:
+  - a **shot type** drop-down (establishing, wide, medium, close-up, over the shoulder, POV, low angle…). Its short code, such as CU, appears next to the panel number on the page;
+  - a **description** box for what we see;
+  - a **dialogue** box, one line each (`NAME: line`, `CAPTION: …`, `SFX: …`).
+  
+  Both boxes grow as you write. Page notes and layouts fold away above the cards, so the descriptions get the room.
 - **Panels behave like vector shapes:**
   - **Drag a corner** to reshape the panel. Edges lean towards clean angles, 90° first and lightly 45°, and corners snap to margins, gutters and other panels' edges.
   - **Drag an edge** to move just that side. Straight edges stay straight.
@@ -108,20 +114,29 @@ There is no print bleed, since this is for digital comics.
 - Each panel is a **stencil**: images can be moved, scaled from the corners, rotated with the round knob (Shift: 15° steps; it settles on 0°/90°) and flipped (F), and they only ever show inside their own panel. While an image is selected, the part hidden by the stencil shows faintly so you can place it with care.
 - Several images can share a panel. Order them in the side panel.
 - **Fill panel**, **Fit** and **1:1** reset the placement. Images can also be moved to another panel.
-- The script you wrote in Plan is shown beside the panel you're working on.
+- The script you wrote in Plan is shown beside the panel you're working on. Click 💬 next to a dialogue line to drop it onto the panel as a speech bubble (CAPTION lines become caption boxes, SFX lines become bursts).
 
 ### Speech bubbles
 
 - **💬 (T)**, then click and type. Esc or Ctrl+Enter finishes. Double-click a bubble to edit it.
 - **Shapes:** oval, rounded box, thought cloud, shout/burst, whisper (dashed) and caption box.
 - **Fonts:** Comic Neue, Patrick Hand, Kalam or Bangers are bundled, and *Other…* takes any font installed on your system. You can also set the size, bold/italic, alignment and colours.
-- **Width:** drag the bar on the bubble's right side to set how wide the text runs.
-- **Tails** are sized to the bubble by default, so a big bubble gets a bigger tail. Drag the pink dot to aim it, and it keeps pointing there when you move the bubble. Width and curve can be adjusted, and **↺ Default** brings back the automatic tail.
+- **Size:** by default a bubble picks a line width that gives it a pleasant shape. Drag a **corner** to size it yourself: the text rewraps to the width, and the bubble never gets smaller than the text plus the **minimum padding**. Double-click a corner, or use **↺ Auto size**, to go back to automatic.
+- **Tails** are sized to the bubble by default, so a big bubble gets a bigger tail.
+  - Drag the **pink dot** to aim the tail. It keeps pointing there when you move the bubble.
+  - Drag the **yellow diamond** to choose where the tail leaves the bubble.
+  - Width and curve can be adjusted. **↺ Default** brings back the automatic tail, and double-clicking a handle resets just that handle.
+- **Thought clouds** have evenly sized bumps all the way round, with a trail of shrinking ellipses as their tail.
 - **Chains (C):** the next bubble of the same speaker goes into the same bubble group. A group is one vector shape, so the bubbles join cleanly:
   - **Trail:** a slim band between two bubbles;
   - **Merge:** the bubbles fuse into one another.
   
-  Switch a link between trail and merge, or cut it, in the side panel. Shift-drag moves the whole group.
+  Each link can be shaped:
+  - a **yellow diamond** at each end sets where it meets that bubble;
+  - the blue **＋** (or a double-click on the link) adds a **bend point**, up to three, and each one can be dragged to steer the curve;
+  - double-clicking a handle removes or resets it, and **↺** straightens the whole link.
+  
+  Bend points move along with the bubbles. Switch a link between trail and merge, or cut it, in the side panel. Shift-drag moves the whole group.
 - **Over or under the stencil:** bubbles normally sit over the panels and can cross gutters. **Under the stencil** puts a group inside a panel, clipped by it. **Edge meets the panel border** then cuts the bubble at the panel edge and gives it its own outline there, instead of letting it slide under the border.
 
 ### Export
@@ -144,8 +159,8 @@ There is no print bleed, since this is for digital comics.
 | Arrows | Nudge (Shift: 10 px) |
 | [ ] | Rotate the selected image 1° (Shift: 15°) |
 | F | Flip the selected image |
-| Space + drag, middle drag, wheel | Pan |
-| Ctrl + wheel, + / − | Zoom |
+| Wheel, + / − | Zoom (at the pointer) |
+| Space + drag, middle drag, Shift/Alt + wheel | Pan |
 | 0 | Fit the page |
 | PgUp / PgDn | Previous / next page |
 | Ctrl S / Ctrl E | Save now / export |

@@ -27,7 +27,7 @@ export function editorView(project, pageId, mode = 'plan') {
   const resizer = h('div.side-resizer', { title: 'Drag to resize' });
   const left = h('div', { style: { display: 'contents' } });
   const el = h('div.editor', toolcol, left, stage, resizer, side);
-  const sw = lsGet('comix.sideW', 360);
+  const sw = lsGet('comix.sideW', 400);
   side.style.setProperty('--side-w', sw + 'px');
 
   const E = {
@@ -184,8 +184,13 @@ export function editorView(project, pageId, mode = 'plan') {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = canvas.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX - r.left, e.clientY - r.top);
-    else { E.view.ox -= e.shiftKey ? e.deltaY : e.deltaX; E.view.oy -= e.shiftKey ? 0 : e.deltaY; redraw(); M().viewChanged?.(); }
+    const k = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1;
+    // the wheel zooms at the pointer; Shift + wheel pans sideways, Alt + wheel pans up and down
+    if (e.shiftKey || e.altKey) {
+      const d = (e.deltaY || e.deltaX) * k;
+      if (e.shiftKey) E.view.ox -= d; else E.view.oy -= d;
+      redraw(); M().viewChanged?.();
+    } else zoomAt(Math.exp(-clamp(e.deltaY * k, -300, 300) * 0.0022), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   function syncKeys(e) { E.keys.alt = e.altKey; E.keys.shift = e.shiftKey; E.keys.ctrl = e.ctrlKey || e.metaKey; }
 

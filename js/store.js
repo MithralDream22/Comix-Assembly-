@@ -16,6 +16,13 @@ export const PAGE_SIZES = [
   ['wide', 'Landscape 16:9 — 2560 × 1440', 2560, 1440],
   ['phone', 'Phone portrait 9:16 — 1440 × 2560', 1440, 2560],
 ];
+/** Shot types for panel planning: [code shown on the page, name in the menu] */
+export const SHOTS = [
+  ['EST', 'Establishing'], ['EWS', 'Extreme wide'], ['WS', 'Wide'], ['FS', 'Full figure'], ['MWS', 'Medium wide'],
+  ['MS', 'Medium'], ['MCU', 'Medium close-up'], ['CU', 'Close-up'], ['ECU', 'Extreme close-up'], ['INS', 'Insert / detail'],
+  ['OTS', 'Over the shoulder'], ['POV', 'Point of view'], ['2S', 'Two-shot'], ['GRP', 'Group shot'],
+  ['HIGH', "High angle / bird's-eye"], ['LOW', "Low angle / worm's-eye"], ['DUT', 'Dutch angle'], ['SIL', 'Silhouette'], ['TXT', 'Caption / text only'],
+];
 export const STATUSES = [
   ['plan', 'Planning'], ['art', 'Placing art'], ['letter', 'Lettering'], ['done', 'Done'],
 ];
@@ -29,7 +36,7 @@ export function defaultSettings() {
     bubble: { fill: '#ffffff', stroke: '#111111', strokeW: 4, font: 'Comic Neue', size: 44, bold: true, italic: false, color: '#111111', shape: 'oval' },
   };
 }
-export function newPanel(pts) { return { id: uid('pn'), pts, notes: '', imgs: [], color: null }; }
+export function newPanel(pts) { return { id: uid('pn'), pts, shot: '', notes: '', dialogue: '', imgs: [], color: null }; }
 export function newPage(project, name) {
   const s = project.settings, m = s.margin;
   return {
@@ -50,7 +57,11 @@ export function normalize(p) {
   p.pages ||= []; p.assets ||= {};
   for (const pg of p.pages) {
     pg.panels ||= []; pg.groups ||= []; pg.status ||= 'plan'; pg.notes ||= '';
-    for (const pn of pg.panels) { pn.imgs ||= []; pn.notes ||= ''; }
+    for (const pn of pg.panels) { pn.imgs ||= []; pn.notes ||= ''; pn.shot ||= ''; pn.dialogue ||= ''; }
+    for (const g of pg.groups) {
+      for (const b of g.bubbles) { if ('wrap' in b) delete b.wrap; b.w ??= null; b.h ??= null; b.tail.root ??= null; }
+      for (const ln of g.links || []) { ln.pts ||= []; ln.ra ??= null; ln.rb ??= null; }
+    }
   }
   return p;
 }
