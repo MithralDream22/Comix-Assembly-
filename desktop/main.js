@@ -3,7 +3,7 @@
 //   ~/Documents/Comix Assembly/<project>/project.json + images/
 // Each project is a plain folder, so it can be backed up, synced or moved like any other files.
 
-const { app, BrowserWindow, protocol, net, shell, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, protocol, net, shell, ipcMain, dialog, Menu, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -153,6 +153,8 @@ ipcMain.handle('fs:write-into', async (_e, dir, name, data) => {
   await fs.promises.writeFile(target, Buffer.from(data));
   return target;
 });
+// middle-click paste guard: empty the primary selection before a middle click can paste it
+ipcMain.on('clipboard:clear-selection', (e) => { try { clipboard.clear('selection'); } catch { /* not on this platform */ } e.returnValue = true; });
 ipcMain.handle('shell:show', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('log', (_e, msg) => log('app:', String(msg).slice(0, 2000)));
 

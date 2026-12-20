@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('desktop', {
   writeInto: call('fs:write-into'),
   showItem: call('shell:show'),
   log: call('log'),
+  /** Empties the Linux primary selection (synchronously, so it happens before the paste would). */
+  clearSelection: () => ipcRenderer.sendSync('clipboard:clear-selection'),
   /** Called before the window closes; the app saves, then calls flushed(). */
   onFlush: (fn) => ipcRenderer.on('app:flush', () => fn()),
   flushed: () => ipcRenderer.send('app:flushed'),

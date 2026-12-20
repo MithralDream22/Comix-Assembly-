@@ -8,6 +8,7 @@ import { editorView } from './editor.js';
 import { exportDialog } from './export.js';
 import { listProjects } from './store.js';
 import { lsGet, lsSet } from './util.js';
+import { state } from './state.js';
 
 const root = document.getElementById('app');
 const top = h('div.topbar');
@@ -74,6 +75,24 @@ import('./state.js').then(({ events }) => {
 });
 
 applyTheme();
+
+// ------------------------------------------------------------------ middle-click paste guard (Linux)
+// On Linux a middle click pastes the "primary selection" (whatever text was last highlighted) into the
+// field under the pointer. With the setting on, a middle click never pastes anything in this app.
+{
+  let midAt = -1e9;
+  const on = () => state.settings.blockMiddlePaste;
+  const editable = (t) => t?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+  addEventListener('mousedown', (e) => {
+    if (e.button !== 1 || !on()) return;
+    midAt = performance.now();
+    if (editable(e.target)) { e.preventDefault(); try { window.desktop?.clearSelection?.(); } catch { /* ignore */ } }
+  }, true);
+  for (const ev of ['mouseup', 'auxclick']) addEventListener(ev, (e) => { if (e.button === 1 && on() && editable(e.target)) e.preventDefault(); }, true);
+  const recent = () => on() && performance.now() - midAt < 800;
+  addEventListener('paste', (e) => { if (recent()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('beforeinput', (e) => { if (recent() && /^insertFrom(Paste|Drop)/.test(e.inputType)) e.preventDefault(); }, true);
+}
 (async () => {
   // reopen where the user left off
   const last = lsGet('comix.last', null);

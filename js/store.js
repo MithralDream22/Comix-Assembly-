@@ -33,6 +33,7 @@ export function defaultSettings() {
     margin: 70, gutter: 70, linked: true,     // margin = panel border to canvas edge; linked keeps gutter = margin
     borderW: 6, borderColor: '#111111', panelColor: '#ffffff', pageColor: '#ffffff',
     rtl: false,
+    guides: { cols: 0, rows: 0, show: true },   // row / column guides inside the margin, spaced by the gutter
     bubble: { fill: '#ffffff', stroke: '#111111', strokeW: 4, font: 'Comic Neue', size: 44, bold: true, italic: false, color: '#111111', shape: 'oval' },
   };
 }
@@ -54,6 +55,7 @@ export function newProject(name, settings = {}) {
 export function normalize(p) {
   p.settings = { ...defaultSettings(), ...(p.settings || {}) };
   p.settings.bubble = { ...defaultSettings().bubble, ...(p.settings.bubble || {}) };
+  p.settings.guides = { ...defaultSettings().guides, ...(p.settings.guides || {}) };
   p.pages ||= []; p.assets ||= {};
   for (const pg of p.pages) {
     pg.panels ||= []; pg.groups ||= []; pg.status ||= 'plan'; pg.notes ||= '';

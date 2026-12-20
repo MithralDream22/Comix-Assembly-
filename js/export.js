@@ -4,6 +4,7 @@ import { renderToCanvas } from './render.js';
 import { loadImage, isDesktop } from './store.js';
 import { h, modal, seg, select, toast, canvasBlob } from './util.js';
 import { lsGet, lsSet } from './util.js';
+import { pageMarkdown, comicMarkdown, scriptSheet } from './script.js';
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
@@ -78,8 +79,8 @@ export function pdf(pages) {
 
 // ------------------------------------------------------------------ saving
 
-const safe = (s) => String(s || 'comic').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').trim() || 'comic';
-async function saveBlob(name, blob, filterName, ext) {
+export const safe = (s) => String(s || 'comic').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').trim() || 'comic';
+export async function saveBlob(name, blob, filterName, ext) {
   if (isDesktop) {
     const p = await window.desktop.saveFile(name, new Uint8Array(await blob.arrayBuffer()), [{ name: filterName, extensions: [ext] }]);
     if (p) toast('Saved ' + p.split(/[\\/]/).pop());
@@ -99,13 +100,15 @@ export async function exportDialog(project, current = null) {
   const prefs = Object.assign({ what: current ? 'current' : 'all', fmt: 'png', scale: 1, quality: 0.92 }, lsGet('comix.export.v1', {}));
   if (!current && prefs.what === 'current') prefs.what = 'all';
   const multi = () => prefs.what !== 'current';
-  const fmtSeg = () => seg([['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ...(multi() ? [['cbz', 'CBZ'], ['pdf', 'PDF']] : [])], prefs.fmt, (v) => { prefs.fmt = v; });
+  const fmtSeg = () => h('div.col', { style: { gap: '6px' } },
+    seg([['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ...(multi() ? [['cbz', 'CBZ'], ['pdf', 'PDF']] : [])], prefs.fmt, (v) => { prefs.fmt = v; fmtBox.replaceChildren(fmtSeg()); }),
+    h('div.row.wrap', h('span.small.muted', 'Planning:'), seg([['md', 'Script (.md)'], ['sheet', 'Page + script image']], prefs.fmt, (v) => { prefs.fmt = v; fmtBox.replaceChildren(fmtSeg()); })));
   const fmtBox = h('div', fmtSeg());
   const body = [
     h('div.label', 'Pages'),
     seg([...(current ? [['current', 'This page']] : []), ['all', `All ${project.pages.length} pages`], ['done', 'Pages marked done']], prefs.what, (v) => { prefs.what = v; if (!multi() && ['cbz', 'pdf'].includes(prefs.fmt)) prefs.fmt = 'png'; fmtBox.replaceChildren(fmtSeg()); }),
     h('div.label', 'Format'), fmtBox,
-    h('p.small.muted', 'PNG/JPG/WebP of several pages go into a folder you pick, numbered in reading order. CBZ is a comic archive most comic readers open; PDF uses JPEG pages.'),
+    h('p.small.muted', 'PNG/JPG/WebP of several pages go into a folder you pick, numbered in reading order. CBZ is a comic archive most comic readers open; PDF uses JPEG pages. Script (.md) puts the panel descriptions, shots and dialogue of the chosen pages into one Markdown file; Page + script image saves each page’s preview with numbered panels next to its script.'),
     h('div.label', 'Size'),
     select([[0.5, '50%'], [1, `100% (${project.settings.pageW} × ${project.settings.pageH})`], [1.5, '150%'], [2, '200%']].map(([v, l]) => [String(v), l]), String(prefs.scale), (v) => { prefs.scale = Number(v); }),
   ];
@@ -118,7 +121,25 @@ export async function exportDialog(project, current = null) {
   const num = (i) => String(i + 1).padStart(3, '0');
   toast('Exporting…', 60000);
   try {
-    if (prefs.fmt === 'cbz') {
+    if (prefs.fmt === 'md') {
+      const text = pages.length === 1 ? pageMarkdown(project, pages[0]) : comicMarkdown(project, pages);
+      await saveText(pages.length === 1 ? `${name} - page ${project.pages.indexOf(pages[0]) + 1}.md` : `${name} - script.md`, text);
+    } else if (prefs.fmt === 'sheet') {
+      const sheet = async (pg) => { await pageReady(project, pg); return new Uint8Array(await (await canvasBlob(scriptSheet(project, pg, { previewH: Math.round(1800 * prefs.scale) }), 'image/png')).arrayBuffer()); };
+      if (pages.length === 1) await saveBlob(`${name} ${num(project.pages.indexOf(pages[0]))} - page and script.png`, new Blob([await sheet(pages[0])], { type: 'image/png' }), 'Image', 'png');
+      else if (isDesktop) {
+        const dir = await window.desktop.chooseFolder('Export page + script images into…');
+        if (!dir) { toast('Export cancelled'); return; }
+        let last = null;
+        for (let i = 0; i < pages.length; i++) last = await window.desktop.writeInto(dir, `${name} ${num(project.pages.indexOf(pages[i]))} - page and script.png`, await sheet(pages[i]));
+        toast(`Exported ${pages.length} sheets`);
+        if (last) window.desktop.showItem(last);
+      } else {
+        const files = [];
+        for (const pg of pages) files.push({ name: `${name} ${num(project.pages.indexOf(pg))} - page and script.png`, data: await sheet(pg) });
+        await saveBlob(name + ' page and script sheets.zip', zip(files), 'Zip', 'zip');
+      }
+    } else if (prefs.fmt === 'cbz') {
       const files = [];
       for (let i = 0; i < pages.length; i++) files.push({ name: `${num(i)}.png`, data: await pageBytes(project, pages[i], 'png', prefs.scale) });
       files.push({ name: 'ComicInfo.xml', data: new TextEncoder().encode(comicInfo(project, pages.length)) });
@@ -147,4 +168,18 @@ export async function exportDialog(project, current = null) {
       await saveBlob(name + ' pages.zip', zip(files), 'Zip', 'zip');
     }
   } catch (e) { console.error(e); toast('Export failed: ' + e.message, 6000); }
+}
+
+// ------------------------------------------------------------------ quick saves used by the planner
+
+export async function saveText(fileName, text) {
+  return saveBlob(safe(fileName.replace(/\.md$/i, '')) + '.md', new Blob([text], { type: 'text/markdown' }), 'Markdown', 'md');
+}
+export async function saveSheet(project, page) {
+  toast('Rendering…', 20000);
+  await pageReady(project, page);
+  const cv = scriptSheet(project, page);
+  const n = String(project.pages.indexOf(page) + 1).padStart(3, '0');
+  await saveBlob(`${safe(project.name)} ${n} - page and script.png`, await canvasBlob(cv, 'image/png'), 'Image', 'png');
+  if (!isDesktop) toast('Saved');
 }

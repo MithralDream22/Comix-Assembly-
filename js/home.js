@@ -55,15 +55,16 @@ async function duplicateProject(p) {
 
 async function createProject() {
   const name = h('input.input', { value: 'Untitled comic' });
-  let size = 'comic';
+  const D = state.settings.newComic;
+  let size = PAGE_SIZES.some((x) => x[0] === D.size) ? D.size : 'comic';
   const ok = await modal('New comic', [
     h('div.label', 'Title'), name,
     h('div.label', 'Page size'), select(PAGE_SIZES.map(([id, l]) => [id, l]), size, (v) => { size = v; }),
-    h('p.small.muted', 'You can change the size, margins and borders later in the comic’s settings.'),
+    h('p.small.muted', `Margin ${D.margin} px · gutter ${D.linked ? D.margin : D.gutter} px · border ${D.borderW} px (your defaults for new comics, set in ☰ Settings). You can change them later in the comic’s settings.`),
   ], [{ label: 'Cancel', value: false }, { label: 'Create', primary: true, value: true }]);
   if (!ok) return;
   const [, , pageW, pageH] = PAGE_SIZES.find((s) => s[0] === size);
-  const p = newProject(name.value.trim() || 'Untitled comic', { pageW, pageH });
+  const p = newProject(name.value.trim() || 'Untitled comic', { pageW, pageH, margin: D.margin, gutter: D.linked ? D.margin : D.gutter, linked: D.linked, borderW: D.borderW, guides: { cols: D.cols || 0, rows: D.rows || 0, show: true } });
   await saveProject(p);
   app.go('project', p);
 }
@@ -83,6 +84,7 @@ export function projectView(p) {
         h('div.muted.small', `${p.pages.length} pages · ${done} done · ${p.settings.pageW} × ${p.settings.pageH} px`)),
         isDesktop ? h('button.btn', { on: { click: () => window.desktop.openProjectsDir(p.id) } }, '📂 Folder') : null,
         h('button.btn', { on: { click: async () => { if (await projectSettings(p)) draw(); } } }, '⚙ Comic settings'),
+        h('button.btn', { title: 'The planning script of the whole comic as Markdown', on: { click: () => scriptDialog(p) } }, '📝 Script'),
         h('button.btn', { on: { click: () => exportDialog(p) } }, '⤓ Export'),
         h('button.btn.primary', { on: { click: () => addPage(p, p.pages.length).then((ok) => ok && draw()) } }, '＋ Page')),
       h('textarea.input', { placeholder: 'Synopsis, notes, cast… (for you; also goes into CBZ exports)', value: p.description || '', style: { marginTop: '12px', minHeight: '54px' }, on: { input: (e) => { p.description = e.target.value; app.save(); } } }),
@@ -128,6 +130,17 @@ export function projectView(p) {
   draw();
   offs.push(onImageLoaded(() => el.querySelectorAll('.tile:not(.new) .thumb').forEach((t, i) => { const pg = p.pages[i]; if (pg) t.replaceChildren(renderThumb(p, pg, 240)); })));
   return el;
+}
+
+async function scriptDialog(p) {
+  const { comicMarkdown, copyText } = await import('./script.js');
+  const { saveText } = await import('./export.js');
+  const md = comicMarkdown(p);
+  const ta = h('textarea.input', { value: md, readOnly: true, style: { minHeight: '340px', fontFamily: 'var(--mono)', fontSize: '12.5px' } });
+  const r = await modal('Script — ' + p.name, [h('p.small.muted', 'Every page’s notes, panel shots, descriptions and dialogue, as Markdown.'), ta],
+    [{ label: 'Close', value: null }, { label: '⧉ Copy', value: 'copy' }, { label: '⤓ Save .md', primary: true, value: 'save' }], { wide: true });
+  if (r === 'copy') copyText(md);
+  if (r === 'save') saveText(p.name + ' - script.md', md);
 }
 
 // ------------------------------------------------------------------ layout picker
@@ -195,9 +208,13 @@ export async function projectSettings(p) {
     h('span.lbl', 'Gutter'), h('div.row', gutIn, switchEl('Same as margin', s.linked, (v) => { s.linked = v; gutIn.querySelector('input').disabled = v; if (v) { s.gutter = s.margin; gutIn.querySelector('input').value = s.margin; } })),
     h('span.lbl', 'Panel border'), h('div.row', numField('', s.borderW, (v) => { s.borderW = v; }, { min: 0, max: 80, unit: 'px' }), colorField('Colour', s.borderColor, (v) => { s.borderColor = v; })),
     h('span.lbl', 'Colours'), h('div.row', colorField('Page', s.pageColor, (v) => { s.pageColor = v; }), colorField('Empty panel', s.panelColor, (v) => { s.panelColor = v; })),
+    h('span.lbl', 'Guides'), h('div.row', numField('Columns', s.guides?.cols || 0, (v) => { s.guides = { ...(s.guides || {}), cols: v, show: true }; }, { min: 0, max: 12 }), numField('Rows', s.guides?.rows || 0, (v) => { s.guides = { ...(s.guides || {}), rows: v, show: true }; }, { min: 0, max: 12 })),
     h('span.lbl', 'Reading order'), seg([[false, 'Left → right'], [true, 'Right → left (manga)']].map(([v, l]) => [String(v), l]), String(s.rtl), (v) => { s.rtl = v === 'true'; }),
   );
-  const ok = await modal('Comic settings', [body, h('p.small.muted', 'Margin and gutter apply to new layouts, splits and snapping. Changing the page size scales every page to fit.')], [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }], { wide: true });
+  let asDefault = false;
+  const ok = await modal('Comic settings', [body, h('p.small.muted', 'Margin and gutter apply to new layouts, splits and snapping; guides are even rows and columns inside the margin that panels snap to. Changing the page size scales every page to fit.'),
+    switchEl('Also use page size, margin, gutter, border and guides as the defaults for new comics', false, (v) => { asDefault = v; })],
+  [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }], { wide: true });
   if (!ok) return false;
   if (s.linked) s.gutter = s.margin;
   const sx = s.pageW / p.settings.pageW, sy = s.pageH / p.settings.pageH;
@@ -209,11 +226,26 @@ export async function projectSettings(p) {
     }
   }
   p.settings = normalize({ settings: s }).settings;
+  if (asDefault) setSettings({ newComic: { size: PAGE_SIZES.find((x) => x[2] === s.pageW && x[3] === s.pageH)?.[0] || state.settings.newComic.size, margin: s.margin, gutter: s.gutter, linked: s.linked, borderW: s.borderW, cols: s.guides?.cols || 0, rows: s.guides?.rows || 0 } });
   app.save();
   return true;
 }
 
 // ------------------------------------------------------------------ app settings
+
+function newComicDefaults() {
+  const D = { ...state.settings.newComic };
+  const save = () => setSettings({ newComic: { ...D } });
+  const gut = numField('Gutter', D.linked ? D.margin : D.gutter, (v) => { D.gutter = v; save(); }, { min: 0, max: 1000, unit: 'px' });
+  gut.querySelector('input').disabled = D.linked;
+  return h('div.col', { style: { gap: '6px' } },
+    h('div.row.wrap', h('span.small.muted', 'Page size'), select(PAGE_SIZES.map(([id, l]) => [id, l]), D.size, (v) => { D.size = v; save(); })),
+    h('div.row.wrap',
+      numField('Margin', D.margin, (v) => { D.margin = v; if (D.linked) { D.gutter = v; gut.querySelector('input').value = v; } save(); }, { min: 0, max: 1000, unit: 'px' }),
+      gut, switchEl('Gutter = margin', D.linked, (v) => { D.linked = v; gut.querySelector('input').disabled = v; if (v) { D.gutter = D.margin; gut.querySelector('input').value = D.margin; } save(); })),
+    h('div.row.wrap', numField('Border', D.borderW, (v) => { D.borderW = v; save(); }, { min: 0, max: 80, unit: 'px' }),
+      numField('Guide columns', D.cols || 0, (v) => { D.cols = v; save(); }, { min: 0, max: 12 }), numField('rows', D.rows || 0, (v) => { D.rows = v; save(); }, { min: 0, max: 12 })));
+}
 
 export async function appSettings() {
   const grid = h('div.theme-grid');
@@ -230,6 +262,9 @@ export async function appSettings() {
   await modal('Settings', [
     h('div.label', 'Theme'), grid,
     switchEl('Follow the system’s light / dark setting', state.settings.followSystem, (v) => { setSettings({ followSystem: v }); pickTheme(activeTheme()); draw(); }),
+    h('div.label', 'New comics'), newComicDefaults(),
+    h('div.label', 'Input'),
+    switchEl('Block middle-click paste (Linux pastes the last highlighted text into text boxes on a middle click)', state.settings.blockMiddlePaste, (v) => setSettings({ blockMiddlePaste: v })),
     h('div.label', 'Planner'),
     switchEl('Snap panel edges to clean angles and guides (hold Alt to override)', state.settings.snap, (v) => setSettings({ snap: v })),
     h('div.label', 'Keyboard'),

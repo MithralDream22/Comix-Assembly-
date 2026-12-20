@@ -1,10 +1,12 @@
 // Plan mode: shape the panels (vector-style editing with soft snapping) and write what goes in each one.
 
-import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal } from './util.js';
+import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal, clamp } from './util.js';
+import { pageMarkdown, copyText } from './script.js';
+import { saveText, saveSheet } from './export.js';
 import { app } from './app.js';
 import { state, setSettings } from './state.js';
 import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains } from './geom.js';
-import { gutterOf } from './render.js';
+import { gutterOf, gridGuides } from './render.js';
 import { newPanel, STATUSES, SHOTS } from './store.js';
 import { saveUserLayout, deleteUserLayout } from './layouts.js';
 import { presetGrid } from './home.js';
@@ -22,6 +24,9 @@ export function planMode(E) {
   function guideLines(exclude) {
     const s = E.s, m = s.margin, g = gutterOf(s);
     const xs = [m, s.pageW - m, s.pageW / 2], ys = [m, s.pageH - m, s.pageH / 2];
+    const gg = gridGuides(s);
+    for (const [a, b] of gg.cols) xs.push(a, b);
+    for (const [a, b] of gg.rows) ys.push(a, b);
     for (const pn of page.panels) {
       if (pn === exclude) continue;
       const b = bounds(pn.pts);
@@ -311,6 +316,7 @@ export function planMode(E) {
     // margin
     ctx.save(); ctx.strokeStyle = 'rgba(80,140,255,.7)'; ctx.lineWidth = 1 / z; ctx.setLineDash([8 / z, 6 / z]);
     ctx.strokeRect(s.margin, s.margin, s.pageW - 2 * s.margin, s.pageH - 2 * s.margin); ctx.restore();
+    drawGrid(ctx, E);
     const selPn = E.panel(E.sel?.panel);
     // hovered edge / panel
     if (hover?.ed && !drag) { const { pn, i } = hover.ed, a = pn.pts[i], b = pn.pts[(i + 1) % pn.pts.length]; ctx.save(); ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 4 / z; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore(); }
@@ -376,6 +382,18 @@ export function planMode(E) {
   /** Text boxes grow with what is written in them. */
   const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, 40) + 'px'; };
   const autoGrow = (ta) => { requestAnimationFrame(() => grow(ta)); ta.addEventListener('input', () => grow(ta)); return ta; };
+  function guideControls() {
+    const G = E.s.guides;
+    const set = (patch) => { Object.assign(G, patch); app.save(); E.redraw(); };
+    const stepper = (key, label) => {
+      const val = h('span.small', { style: { minWidth: '16px', textAlign: 'center', fontWeight: 700 } }, String(G[key] || 0));
+      const ch = (d) => { set({ [key]: clamp((G[key] || 0) + d, 0, 12), show: true }); val.textContent = String(G[key]); };
+      return h('span.row', { style: { gap: '2px' } }, h('span.small.muted', label), h('button.icon-btn.sm', { title: 'Fewer', on: { click: () => ch(-1) } }, '−'), val, h('button.icon-btn.sm', { title: 'More', on: { click: () => ch(1) } }, '+'));
+    };
+    return h('div.row.wrap', { title: 'Even rows and columns inside the margin, spaced by the gutter. Panels snap to them. (0 = none)' },
+      h('span.small.muted', 'Guides:'), stepper('cols', 'Columns'), stepper('rows', 'Rows'),
+      h('button.icon-btn.sm' + (G.show ? '.on' : ''), { title: G.show ? 'Hide guides' : 'Show guides', on: { click: () => { set({ show: !G.show }); E.refreshSide(); } } }, '▦'));
+  }
   function side(el) {
     const s = E.s, selPn = E.panel(E.sel?.panel);
     // page: one compact block; notes fold away
@@ -399,7 +417,12 @@ export function planMode(E) {
         selPn ? h('button.icon-btn.sm', { title: 'Split into 3 rows', on: { click: () => splitN(selPn, false, 3) } }, '☰') : null,
         selPn ? h('button.icon-btn.sm', { title: 'Split into 3 columns', on: { click: () => splitN(selPn, true, 3) } }, '▥') : null,
         selPn && !isRect(selPn.pts) ? h('button.icon-btn.sm', { title: 'Back to a straight rectangle', on: { click: () => { E.commit(); const b = bounds(selPn.pts); selPn.pts = rectPts(b.x, b.y, b.w, b.h); E.changed(); E.refreshSide(); } } }, '▭') : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Delete panel (Del)', on: { click: () => deletePanel(selPn) } }, '🗑') : null)));
+        selPn ? h('button.icon-btn.sm', { title: 'Delete panel (Del)', on: { click: () => deletePanel(selPn) } }, '🗑') : null),
+      guideControls(),
+      h('div.row.wrap', h('span.small.muted', 'Script:'),
+        h('button.btn.small', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, '⧉ Copy'),
+        h('button.btn.small', { title: 'Save this page’s panel texts as a Markdown file', on: { click: () => saveText(`${E.project.name} - page ${E.project.pages.indexOf(page) + 1}.md`, pageMarkdown(E.project, page)) } }, '⤓ .md'),
+        h('button.btn.small', { title: 'Save one image: the page preview with numbered panels next to its script', on: { click: () => saveSheet(E.project, page) } }, '🖼 Page + script'))));
 
     // the panel descriptions: the main thing here
     page.panels.forEach((pn, i) => {
@@ -440,6 +463,18 @@ export function planMode(E) {
     toolChanged() { E.setHint(E.tool === 'split' ? 'Drag a line across one or more panels to cut them. It snaps straight near 0° / 90°.' : E.tool === 'panel' ? 'Drag to draw a new panel. Shift: square.' : ''); },
     down, move, up, dbl, hover: hoverAt, key, overlay, side,
   };
+}
+
+/** Row / column guides: faint cyan cells (shared with Assemble). */
+export function drawGrid(ctx, E) {
+  const s = E.s, G = s.guides;
+  if (!G?.show || (!(G.cols > 0) && !(G.rows > 0))) return;
+  const gg = gridGuides(s), z = E.view.z, m = s.margin;
+  const cols = gg.cols.length ? gg.cols : [[m, s.pageW - m]], rows = gg.rows.length ? gg.rows : [[m, s.pageH - m]];
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,190,255,.06)'; ctx.strokeStyle = 'rgba(0,170,240,.75)'; ctx.lineWidth = 1 / z; ctx.setLineDash([10 / z, 6 / z]);
+  for (const [x0, x1] of cols) for (const [y0, y1] of rows) { ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+  ctx.restore();
 }
 
 function roundPts(pn) { pn.pts = pn.pts.map((q) => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 })); }

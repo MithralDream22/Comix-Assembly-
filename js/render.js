@@ -8,6 +8,18 @@ import { makeCanvas } from './util.js';
 
 export const gutterOf = (s) => (s.linked ? s.margin : s.gutter);
 
+/** Row and column guides: the cell edges of an even grid inside the margin, cells spaced by the gutter. */
+export function gridGuides(s) {
+  const G = s.guides || {}, m = s.margin, g = gutterOf(s);
+  const cells = (n, from, len) => {
+    if (!(n > 0)) return [];
+    const c = (len - (n - 1) * g) / n, out = [];
+    for (let k = 0; k < n; k++) { const a = from + k * (c + g); out.push([a, a + c]); }
+    return out;
+  };
+  return { cols: cells(G.cols, m, s.pageW - 2 * m), rows: cells(G.rows, m, s.pageH - 2 * m) };
+}
+
 export function drawImg(ctx, project, im, alpha = 1) {
   const img = imageOf(project, im.asset), a = project.assets[im.asset];
   if (!a) return;

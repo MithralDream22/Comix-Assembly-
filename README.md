@@ -92,6 +92,8 @@ Images are copied in when you add them, so moving or deleting the originals neve
   - **✂ Cut (K):** drag a line across one or more panels. It snaps straight near 0°/90° and opens a gutter of the right width.
   - With a panel selected, the 2/3 row and column buttons split it evenly.
 - **Layouts:** presets for the common pages (splash, tiers, grids, 2·1·2, big top, slanted tiers…). **★ Save this layout** keeps your own, and saved layouts are available in every comic. Applying a layout keeps the notes and art by panel number.
+- **Guides:** set a number of columns and rows (in the planner, or in the comic settings). They divide the area inside the margin into even cells spaced by the gutter, show as faint cyan cells, and panel edges snap to them. ▦ shows or hides them.
+- **Script out:** *⧉ Copy* puts the page's planning texts on the clipboard as Markdown, *⤓ .md* saves them as a file, and *🖼 Page + script* saves one image with the page preview (panels numbered, shot codes shown) next to its script. **📝 Script** on the comic's page list shows the whole comic's script for copying or saving.
 - **⇅ Renumber** orders panels top to bottom, left to right (or right to left for manga, set in the comic settings). ▲▼ change the order by hand.
 
 ### Spacing
@@ -100,7 +102,9 @@ Images are copied in when you add them, so moving or deleting the originals neve
 - the page size;
 - the **margin**, the distance from the panel borders to the edge of the canvas;
 - the **gutter**, the space between panels. It follows the margin until you turn that off;
-- the border width and colour, the page and empty-panel colours, and the reading direction.
+- the border width and colour, the page and empty-panel colours, the row and column guides, and the reading direction.
+
+A switch at the bottom makes these the **defaults for new comics**. You can also set the defaults directly under ☰ Settings → New comics: page size, margin, gutter, border and guides.
 
 There is no print bleed, since this is for digital comics.
 
@@ -144,6 +148,7 @@ There is no print bleed, since this is for digital comics.
 **⤓ Export** (Ctrl+E):
 - This page, all pages, or only the pages marked done;
 - PNG, JPG or WebP (several pages go into a folder you pick, numbered), **CBZ** (comic archive with ComicInfo.xml) or **PDF**;
+- for planning: **Script (.md)**, one Markdown file with the chosen pages' notes, shots, descriptions and dialogue, or **Page + script image**, one image per page with the preview and its script side by side;
 - 50–200% size.
 
 ## Shortcuts
@@ -164,6 +169,8 @@ There is no print bleed, since this is for digital comics.
 | 0 | Fit the page |
 | PgUp / PgDn | Previous / next page |
 | Ctrl S / Ctrl E | Save now / export |
+
+**Middle-click paste:** on Linux a middle click pastes whatever text was last highlighted. ☰ Settings → *Block middle-click paste* (on by default) stops that inside Comix Assembly. Middle-drag still pans the page.
 
 Everything saves automatically. A pen tablet (or a tablet through Weylus) works like a mouse: pen down drags, and the shortcuts work from a controller mapped to keys.
 
