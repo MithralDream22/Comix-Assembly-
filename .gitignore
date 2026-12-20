@@ -3,3 +3,11 @@ __pycache__/
 .DS_Store
 node_modules/
 dist/
+www/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/release/
+*.keystore
+*.jks

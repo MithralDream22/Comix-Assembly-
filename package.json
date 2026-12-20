@@ -1,9 +1,9 @@
 {
   "name": "comix-assembly",
   "productName": "Comix Assembly",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Free, open-source comic page planner and assembler: shape panels, script them, fill them with your art and letter them with speech bubbles.",
-  "homepage": "https://github.com/MithralDream22/Comix-Assembly",
+  "homepage": "https://github.com/MithralDream22/Comix-Assembly-",
   "author": {
     "name": "MithralDream22",
     "email": "MithralDream22@users.noreply.github.com"
@@ -11,16 +11,20 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/MithralDream22/Comix-Assembly.git"
+    "url": "https://github.com/MithralDream22/Comix-Assembly-.git"
   },
   "desktopName": "comix-assembly.desktop",
   "main": "desktop/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --linux AppImage"
+    "dist": "electron-builder --linux AppImage",
+    "build:web": "node scripts/build-web.mjs",
+    "android:sync": "node scripts/build-web.mjs && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.0.0"
   },
@@ -41,7 +45,11 @@
       "LICENSE",
       "LICENSES/**",
       "README.md",
-      "!**/*.map"
+      "!**/*.map",
+      "!www/**",
+      "!android/**",
+      "!scripts/**",
+      "!node_modules/@capacitor/**"
     ],
     "linux": {
       "target": [
@@ -61,5 +69,12 @@
       },
       "syncDesktopName": true
     }
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3"
   }
 }

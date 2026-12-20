@@ -1,12 +1,15 @@
 // Plan mode: shape the panels (vector-style editing with soft snapping) and write what goes in each one.
 
-import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal, clamp } from './util.js';
+import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal, clamp, lsGet, lsSet, debounce } from './util.js';
+import { renderThumb } from './render.js';
+import { addPageAt } from './home.js';
 import { pageMarkdown, copyText } from './script.js';
 import { saveText, saveSheet } from './export.js';
 import { app } from './app.js';
 import { state, setSettings } from './state.js';
 import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains } from './geom.js';
 import { gutterOf, gridGuides } from './render.js';
+const STATUS_DOT = { plan: '#8FD0FF', art: '#FFD479', letter: '#FFB0D8', done: '#7FE3A2' };
 import { newPanel, STATUSES, SHOTS } from './store.js';
 import { saveUserLayout, deleteUserLayout } from './layouts.js';
 import { presetGrid } from './home.js';
@@ -324,7 +327,7 @@ export function planMode(E) {
     // numbers
     page.panels.forEach((pn, i) => {
       const b = bounds(pn.pts), c = centroid(pn.pts);
-      const r = Math.min(26 / z, b.w / 3, b.h / 3);
+      const r = Math.min(26 / z, b.w / 5, b.h / 5);
       const at = contains(pn.pts, c) ? c : pn.pts[0];
       ctx.save();
       ctx.fillStyle = pn === selPn ? '#ff3d9a' : 'rgba(40,30,90,.85)';
@@ -339,6 +342,26 @@ export function planMode(E) {
       }
       ctx.restore();
     });
+    // a peek at each panel's description, along its bottom edge
+    const fs = 12 / z;
+    if (z > 0.12) for (const pn of page.panels) {
+      const text = (pn.notes || '').trim().split('\n')[0];
+      if (!text) continue;
+      const b = bounds(pn.pts);
+      if (b.w * z < 90 || b.h * z < 70) continue;
+      ctx.save(); tracePath(ctx, pn.pts); ctx.clip();
+      ctx.font = `500 ${fs}px system-ui, sans-serif`;
+      const maxW = b.w - 24 / z, words = text.split(/\s+/), lines = [];
+      let line = '';
+      for (const w of words) { const t = line ? line + ' ' + w : w; if (line && ctx.measureText(t).width > maxW) { lines.push(line); line = w; if (lines.length === 2) break; } else line = t; }
+      if (lines.length < 2 && line) lines.push(line);
+      if (lines.length === 2 && words.join(' ').length > lines.join(' ').length) lines[1] = lines[1].replace(/\s*\S*$/, '') + '…';
+      const lh = fs * 1.35, y0 = b.y1 - 12 / z - lines.length * lh;
+      ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.fillRect(b.x, y0 - 4 / z, b.w, lines.length * lh + 14 / z);
+      ctx.fillStyle = '#4A4466'; ctx.textBaseline = 'top';
+      lines.forEach((l, k) => ctx.fillText(l, b.x + 12 / z, y0 + k * lh));
+      ctx.restore();
+    }
     // selected panel
     if (selPn) {
       ctx.save(); ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 3 / z; tracePath(ctx, selPn.pts); ctx.stroke();
@@ -394,61 +417,123 @@ export function planMode(E) {
       h('span.small.muted', 'Guides:'), stepper('cols', 'Columns'), stepper('rows', 'Rows'),
       h('button.icon-btn.sm' + (G.show ? '.on' : ''), { title: G.show ? 'Hide guides' : 'Show guides', on: { click: () => { set({ show: !G.show }); E.refreshSide(); } } }, '▦'));
   }
-  function side(el) {
-    const s = E.s, selPn = E.panel(E.sel?.panel);
-    // page: one compact block; notes fold away
+  // ------------------------------------------------------------------ the sidebar: Panels · Page · Layouts
+  let tab = lsGet('comix.planTab', 'panels');
+  const setTab = (t) => { tab = t; lsSet('comix.planTab', t); E.refreshSide(); };
+  function tabs(bar) {
+    const t = (id, label) => h('button.side-tab' + (tab === id ? '.on' : ''), { role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', on: { click: () => setTab(id) } }, label);
+    bar.append(t('panels', `Panels · ${page.panels.length}`), t('page', 'Page'), t('layouts', 'Layouts'), h('span.grow'),
+      h('button.side-tab', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, 'Copy script'));
+  }
+  function side(el, bar) {
+    tabs(bar);
+    if (tab === 'page') return pageTab(el);
+    if (tab === 'layouts') return layoutsTab(el);
+    panelsTab(el);
+  }
+  function pageTab(el) {
+    const s = E.s;
     el.append(h('div.section',
+      h('div.label', 'Page'),
       h('div.row', h('input.input.grow', { value: page.name, title: 'Page name', dataset: { key: 'pg-name' }, on: { input: (e) => { page.name = e.target.value; app.save(); app.refreshTop(); } } }),
         (() => { const st = selectEl(STATUSES, page.status, (v) => { page.status = v; app.save(); }, 'Page status'); st.style.width = 'auto'; return st; })()),
-      h('details', { open: !!page.notes },
-        h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Page notes' + (page.notes ? '' : ' (beats, mood, page turn…)')),
-        autoGrow(h('textarea.input', { placeholder: 'What this page has to do: beats, mood, the page-turn reveal…', value: page.notes, dataset: { key: 'pg-notes' }, style: { marginTop: '6px' }, on: { input: (e) => { page.notes = e.target.value; app.save(); } } }))),
-      h('details', { open: page.panels.length <= 1 }, h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Layouts'),
-        h('div', { style: { marginTop: '8px' } }, presetGrid(E.project, applyLayout, { onDelete: (ul) => { deleteUserLayout(ul.id); E.refreshSide(); } })),
-        h('div.row', { style: { marginTop: '6px' } }, h('button.btn.small', { on: { click: async () => { const n = await prompt('Save layout', 'My layout', 'Saved layouts are available in every comic.'); if (n) { saveUserLayout(n, page.panels, s); toast('Layout saved'); E.refreshSide(); } } } }, '★ Save this layout'),
-          h('span.small.muted', 'Descriptions and art carry over by panel number.'))),
-      h('div.row.wrap',
-        h('button.btn.small', { title: 'Add a panel in the free space at the bottom (or drag on an empty area of the page)', on: { click: addPanelSmart } }, '＋ Panel'),
-        h('button.btn.small' + (E.tool === 'split' ? '.on' : ''), { title: 'Draw a cut across panels to split them (K)', on: { click: () => E.setTool(E.tool === 'split' ? 'select' : 'split') } }, '✂ Cut'),
-        h('button.btn.small', { title: 'Number panels top to bottom, ' + (s.rtl ? 'right to left' : 'left to right'), on: { click: renumber } }, '⇅ Renumber'),
-        selPn ? h('span.small.muted', { style: { marginLeft: 'auto' } }, `Panel ${page.panels.indexOf(selPn) + 1}:`) : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Split into 2 rows', on: { click: () => splitN(selPn, false, 2) } }, '⬒') : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Split into 2 columns', on: { click: () => splitN(selPn, true, 2) } }, '◫') : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Split into 3 rows', on: { click: () => splitN(selPn, false, 3) } }, '☰') : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Split into 3 columns', on: { click: () => splitN(selPn, true, 3) } }, '▥') : null,
-        selPn && !isRect(selPn.pts) ? h('button.icon-btn.sm', { title: 'Back to a straight rectangle', on: { click: () => { E.commit(); const b = bounds(selPn.pts); selPn.pts = rectPts(b.x, b.y, b.w, b.h); E.changed(); E.refreshSide(); } } }, '▭') : null,
-        selPn ? h('button.icon-btn.sm', { title: 'Delete panel (Del)', on: { click: () => deletePanel(selPn) } }, '🗑') : null),
-      guideControls(),
-      h('div.row.wrap', h('span.small.muted', 'Script:'),
-        h('button.btn.small', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, '⧉ Copy'),
-        h('button.btn.small', { title: 'Save this page’s panel texts as a Markdown file', on: { click: () => saveText(`${E.project.name} - page ${E.project.pages.indexOf(page) + 1}.md`, pageMarkdown(E.project, page)) } }, '⤓ .md'),
-        h('button.btn.small', { title: 'Save one image: the page preview with numbered panels next to its script', on: { click: () => saveSheet(E.project, page) } }, '🖼 Page + script'))));
-
-    // the panel descriptions: the main thing here
+      autoGrow(h('textarea.input', { placeholder: 'Page notes: what this page has to do — beats, mood, the page-turn reveal…', value: page.notes, dataset: { key: 'pg-notes' }, on: { input: (e) => { page.notes = e.target.value; app.save(); } } }))),
+      h('div.section', h('div.label', 'Panels'),
+        h('div.row.wrap',
+          h('button.btn.small', { title: 'Add a panel in the free space at the bottom (or drag on an empty area of the page)', on: { click: addPanelSmart } }, '＋ Panel'),
+          h('button.btn.small' + (E.tool === 'split' ? '.on' : ''), { title: 'Draw a cut across panels to split them (K)', on: { click: () => E.setTool(E.tool === 'split' ? 'select' : 'split') } }, '✂ Cut'),
+          h('button.btn.small', { title: 'Number panels top to bottom, ' + (s.rtl ? 'right to left' : 'left to right'), on: { click: renumber } }, '⇅ Renumber')),
+        guideControls(),
+        h('div.small.muted', `Margin ${s.margin} px · gutter ${gutterOf(s)} px · ${s.pageW} × ${s.pageH} (⚙ comic settings)`)),
+      h('div.section', h('div.label', 'Script out'),
+        h('div.row.wrap',
+          h('button.btn.small', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, '⧉ Copy'),
+          h('button.btn.small', { title: 'Save this page’s panel texts as a Markdown file', on: { click: () => saveText(`${E.project.name} - page ${E.project.pages.indexOf(page) + 1}.md`, pageMarkdown(E.project, page)) } }, '⤓ .md'),
+          h('button.btn.small', { title: 'Save one image: the page preview with numbered panels next to its script', on: { click: () => saveSheet(E.project, page) } }, '🖼 Page + script'))));
+  }
+  function layoutsTab(el) {
+    el.append(h('div.section',
+      h('p.small.muted', { style: { margin: 0 } }, 'Pick a layout for this page. Descriptions and art carry over by panel number.'),
+      presetGrid(E.project, applyLayout, { onDelete: (ul) => { deleteUserLayout(ul.id); E.refreshSide(); } }),
+      h('div.row', h('button.btn.small', { on: { click: async () => { const n = await prompt('Save layout', 'My layout', 'Saved layouts are available in every comic.'); if (n) { saveUserLayout(n, page.panels, E.s); toast('Layout saved'); E.refreshSide(); } } } }, '★ Save this page’s layout'))));
+  }
+  function panelsTab(el) {
+    const selPn = E.panel(E.sel?.panel);
     page.panels.forEach((pn, i) => {
-      const focusMe = () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); } };
-      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${l} (${c})`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); }, 'Shot type');
+      const focusMe = () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); rebuildFloat(); } };
+      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${l} (${c})`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); rebuildFloat(); }, 'Shot type');
       shot.classList.add('shot-select'); shot.addEventListener('focus', focusMe);
+      const cntText = (k) => (k ? `${k} line${k > 1 ? 's' : ''}` : 'no lines');
+      const cnt = h('span.small.muted', { style: { whiteSpace: 'nowrap' } }, cntText(dialogueCount(pn)));
       el.append(h('div.panel-card' + (pn === selPn ? '.sel' : ''), { dataset: { id: pn.id } },
         h('div.panel-card-head',
           h('div.n', { title: 'Select panel', on: { click: () => { E.sel = { panel: pn.id }; E.refreshSide(); E.redraw(); } } }, i + 1),
           shot,
           h('span.grow'),
-          h('button.icon-btn.sm', { title: 'Earlier in reading order', disabled: i === 0, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i - 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▲'),
-          h('button.icon-btn.sm', { title: 'Later in reading order', disabled: i === page.panels.length - 1, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i + 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▼')),
+          cnt,
+          h('button.icon-btn.sm', { title: 'Earlier in reading order', 'aria-label': 'Earlier', disabled: i === 0, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i - 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▲'),
+          h('button.icon-btn.sm', { title: 'Later in reading order', 'aria-label': 'Later', disabled: i === page.panels.length - 1, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i + 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▼')),
         autoGrow(h('textarea.input.desc', {
           placeholder: 'What we see: setting, who is where, the action, the mood…', value: pn.notes, dataset: { key: 'note-' + pn.id },
-          on: { input: (e) => { pn.notes = e.target.value; app.save(); }, focus: focusMe },
+          on: { input: (e) => { pn.notes = e.target.value; app.save(); E.redraw(); }, focus: focusMe },
         })),
         autoGrow(h('textarea.input.dialogue', {
           placeholder: 'Dialogue, one line each — NAME: line  ·  CAPTION: …  ·  SFX: …', value: pn.dialogue || '', dataset: { key: 'dlg-' + pn.id },
           title: 'In Assemble, each line can become a speech bubble with one click',
-          on: { input: (e) => { pn.dialogue = e.target.value; app.save(); }, focus: focusMe },
+          on: { input: (e) => { pn.dialogue = e.target.value; app.save(); cnt.textContent = cntText(dialogueCount(pn)); }, focus: focusMe },
         }))));
     });
     if (!page.panels.length) el.append(h('div.empty', 'No panels yet — open Layouts or drag on the page.'));
-    else el.append(h('p.small.muted', { style: { margin: '0 2px' } }, 'Drag on empty space for a new panel; drag a panel, an edge or a corner to shape it. Double-click an edge to add a corner. Alt: no snapping.'));
+    else el.append(h('p.small.muted', { style: { margin: '0 2px' } }, 'Drag on empty space for a new panel; drag a panel, an edge or a corner to shape it. Double-click an edge to add a corner. Alt: no snapping. Two fingers pan and zoom.'));
   }
+  const dialogueCount = (pn) => String(pn.dialogue || '').split('\n').filter((l) => l.trim()).length;
+
+  // ------------------------------------------------------------------ the floating bar of the selected panel
+  function float(el) {
+    const pn = E.panel(E.sel?.panel);
+    if (!pn) return false;
+    const i = page.panels.indexOf(pn);
+    const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${c} · ${l}`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); E.refreshSide(); }, 'Shot type');
+    shot.classList.add('float-select');
+    const ib = (label, title, fn, danger = false) => h('button.fb' + (danger ? '.danger' : ''), { title, 'aria-label': title, on: { click: fn } }, label);
+    el.append(...[h('span.fb-title', `Panel ${i + 1}`), shot, h('span.fb-sep'),
+      ib(icon('rows'), 'Split into 2 rows', () => splitN(pn, false, 2)), ib(icon('cols'), 'Split into 2 columns', () => splitN(pn, true, 2)),
+      ib(icon('dup'), 'Duplicate (Ctrl D)', () => { E.commit(); const c = addPanel(pn.pts.map((q) => ({ x: q.x + 40, y: q.y + 40 })), i + 1); E.sel = { panel: c.id }; E.changed(); E.refreshSide(); }),
+      isRect(pn.pts) ? null : ib(icon('rect'), 'Straighten into a rectangle', () => { E.commit(); const b = bounds(pn.pts); pn.pts = rectPts(b.x, b.y, b.w, b.h); E.changed(); E.refreshSide(); }),
+      ib(icon('trash'), 'Delete panel (Del)', () => deletePanel(pn), true)].filter(Boolean));
+    return true;
+  }
+  const rebuildFloat = () => { E.float.replaceChildren(); E.float.classList.toggle('hidden', !float(E.float)); E.redraw(); };
+  function floatAnchor() { const pn = E.panel(E.sel?.panel); return pn && !drag ? bounds(pn.pts) : null; }
+
+  // ------------------------------------------------------------------ chips along the bottom
+  function chips() {
+    const s = E.s, G = s.guides;
+    return [
+      h('button.chip' + (state.settings.snap ? '.on' : ''), { title: 'Snapping (hold Alt to override)', on: { click: () => { setSettings({ snap: !state.settings.snap }); E.refreshSide(); } } }, state.settings.snap ? 'Snap on' : 'Snap off'),
+      h('button.chip' + (G.show && (G.cols || G.rows) ? '.on' : ''), { title: 'Row / column guides — set them in the Page tab', on: { click: () => { if (!G.cols && !G.rows) { setTab('page'); E.showPane('right'); return; } G.show = !G.show; app.save(); E.refreshSide(); E.redraw(); } } }, `Guides ${G.cols || 0} × ${G.rows || 0}`),
+      h('button.chip', { title: 'Margin and gutter (comic settings)', on: { click: () => app.openSettings?.() } }, `Margin ${s.margin} · Gutter ${gutterOf(s)}`),
+    ];
+  }
+
+  // ------------------------------------------------------------------ page strip (left)
+  const thumbs = new Map();
+  function strip() {
+    const P = E.project, box = h('div.page-strip', { 'aria-label': 'Pages' }, h('div.label', 'Pages'));
+    P.pages.forEach((pg, i) => {
+      const cv = thumbs.get(pg.id) || renderThumb(P, pg, 84);
+      thumbs.set(pg.id, cv);
+      const st = STATUS_DOT[pg.status] || '#8FD0FF';
+      box.append(h('button.strip-page' + (pg === page ? '.cur' : ''), { title: `${i + 1}. ${pg.name}`, on: { click: () => { if (pg !== page) app.go('editor', P, pg.id, 'plan'); } } },
+        h('span.strip-thumb', cv), h('span.strip-label', h('span.dot', { style: { background: st } }), `${i + 1}`)));
+    });
+    box.append(h('button.btn.small.block', { title: 'Add a page after this one', on: { click: async () => { if (await addPageAt(P, P.pages.indexOf(page) + 1)) { const pg = P.pages[P.pages.indexOf(page) + 1]; app.go('editor', P, pg.id, 'plan'); } } } }, '＋ Page'));
+    return box;
+  }
+  const refreshThumb = debounce(() => {
+    const cv = renderThumb(E.project, page, 84); thumbs.set(page.id, cv);
+    const slot = E.left.querySelector('.strip-page.cur .strip-thumb'); if (slot) slot.replaceChildren(cv);
+  }, 500);
 
   return {
     tools: () => [
@@ -459,10 +544,36 @@ export function planMode(E) {
       { icon: '＋', title: 'Add a panel in the free space', action: addPanelSmart },
       { icon: state.settings.snap ? '🧲' : '⊘', title: 'Snapping ' + (state.settings.snap ? 'on' : 'off') + ' (hold Alt to override)', action: () => { setSettings({ snap: !state.settings.snap }); E.setTool(E.tool); toast('Snapping ' + (state.settings.snap ? 'on' : 'off')); } },
     ],
-    enter() { E.setHint('Plan: drag on empty space for a new panel, edges to resize, corners to reshape. Tab → Assemble.'); setTimeout(() => E.setHint(''), 6000); },
+    enter() { E.left.replaceChildren(strip()); E.setHint('Plan: drag on empty space for a new panel, edges to resize, corners to reshape. Tab → Assemble.'); setTimeout(() => E.setHint(''), 6000); },
+    leave() { E.left.replaceChildren(); },
+    changed: refreshThumb,
+    cancel() { if (drag?.start && drag.pn) drag.pn.pts = drag.start; drag = null; E.redraw(); },
+    float, floatAnchor, chips,
     toolChanged() { E.setHint(E.tool === 'split' ? 'Drag a line across one or more panels to cut them. It snaps straight near 0° / 90°.' : E.tool === 'panel' ? 'Drag to draw a new panel. Shift: square.' : ''); },
     down, move, up, dbl, hover: hoverAt, key, overlay, side,
   };
+}
+
+export function icon(kind) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.6'); svg.setAttribute('stroke-linejoin', 'round');
+  svg.innerHTML = ({
+    rows: '<rect x="2" y="2" width="12" height="12"/><path d="M2 8h12"/>',
+    cols: '<rect x="2" y="2" width="12" height="12"/><path d="M8 2v12"/>',
+    dup: '<rect x="5" y="5" width="9" height="9"/><path d="M11 5V2H2v9h3"/>',
+    rect: '<rect x="2" y="3.5" width="12" height="9"/>',
+    trash: '<path d="M3 4h10M6 4V2h4v2M4.5 4l1 10h5l1-10"/>',
+    oval: '<ellipse cx="8" cy="8" rx="6.5" ry="4.5"/>', box: '<rect x="2" y="4" width="12" height="8" rx="2.5"/>',
+    cloud: '<path d="M4 11a2.5 2.5 0 0 1 0-5 3 3 0 0 1 5.5-1A2.5 2.5 0 0 1 12.5 11z"/>',
+    burst: '<path d="M8 1.5l1.6 3.4 3.6-1-1.6 3.3 3 2-3.6.6.4 3.7-3.4-1.8L4.6 14l.4-3.7-3.6-.6 3-2L2.8 4.4l3.6 1z"/>',
+    whisper: '<ellipse cx="8" cy="8" rx="6.5" ry="4.5" stroke-dasharray="2 2"/>', caption: '<rect x="1.5" y="4.5" width="13" height="7"/>',
+    chain: '<path d="M7 9.5l2-3M5.5 11.5a2.5 2.5 0 0 1-1.8-4.2l1.6-1.6a2.5 2.5 0 0 1 3.6 0M10.5 4.5a2.5 2.5 0 0 1 1.8 4.2l-1.6 1.6a2.5 2.5 0 0 1-3.6 0"/>',
+    flip: '<path d="M8 2v12M6 4L2 8l4 4zM10 4l4 4-4 4z"/>', fill: '<rect x="2" y="2" width="12" height="12"/><path d="M2 2l12 12M14 2L2 14"/>',
+    fit: '<rect x="2" y="2" width="12" height="12"/><rect x="5" y="4.5" width="6" height="7"/>', rot: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3"/>',
+    text: '<path d="M3 4V3h10v1M8 3v10M6 13h4"/>',
+  })[kind] || '';
+  return svg;
 }
 
 /** Row / column guides: faint cyan cells (shared with Assemble). */

@@ -5,10 +5,12 @@ import { h, toast } from './util.js';
 import { applyTheme } from './themes.js';
 import { homeView, projectView, appSettings, projectSettings } from './home.js';
 import { editorView } from './editor.js';
+import { writerView } from './writer.js';
 import { exportDialog } from './export.js';
 import { listProjects } from './store.js';
 import { lsGet, lsSet } from './util.js';
 import { state } from './state.js';
+import { isNative, plugin } from './platform.js';
 
 const root = document.getElementById('app');
 const top = h('div.topbar');
@@ -26,15 +28,22 @@ function refreshTop() {
   if (app.view !== 'home') crumbs.append(crumb('All comics', () => go('home')));
   if (p && app.view !== 'home') crumbs.append(h('span.sep', '›'), crumb(p.name, () => go('project', p), app.view === 'project'));
   const items = [logo, crumbs];
-  if (app.view === 'editor' && current?.E) {
-    const E = current.E, pg = E.page, i = p.pages.indexOf(pg);
-    crumbs.append(h('span.sep', '›'), h('button.icon-btn.sm', { title: 'Previous page (PgUp)', disabled: i <= 0, on: { click: () => stepPage(-1) } }, '‹'),
+  if ((app.view === 'editor' && current?.E) || (app.view === 'writer' && current?.currentPage)) {
+    const E = current.E, pg = E ? E.page : current.currentPage(), i = p.pages.indexOf(pg), mode = E ? E.mode : 'script';
+    if (E) crumbs.append(h('span.sep', '›'), h('button.icon-btn.sm', { title: 'Previous page (PgUp)', 'aria-label': 'Previous page', disabled: i <= 0, on: { click: () => stepPage(-1) } }, '‹'),
       crumb(`${i + 1}. ${pg.name}`, () => {}, true),
-      h('button.icon-btn.sm', { title: 'Next page (PgDn)', disabled: i >= p.pages.length - 1, on: { click: () => stepPage(1) } }, '›'));
-    items.push(h('div.spacer'), h('div.mode-tabs', { title: 'Tab switches' },
-      h('button' + (E.mode === 'plan' ? '.on' : ''), { on: { click: () => E.setMode('plan') } }, '✎ Plan'),
-      h('button' + (E.mode === 'assemble' ? '.on' : ''), { on: { click: () => E.setMode('assemble') } }, '🧩 Assemble')), h('div.spacer'),
-    h('button.btn.small', { title: 'Comic settings: size, margin, gutter, borders', on: { click: async () => { if (await projectSettings(p)) { E.fit(); E.redraw(); E.refreshSide(); } } } }, '⚙'),
+      h('button.icon-btn.sm', { title: 'Next page (PgDn)', 'aria-label': 'Next page', disabled: i >= p.pages.length - 1, on: { click: () => stepPage(1) } }, '›'));
+    else crumbs.append(h('span.sep', '›'), crumb('Script', () => {}, true));
+    const to = (m) => () => {
+      if (m === mode) return;
+      if (m === 'script') return go('writer', p, pg.id);
+      if (E) E.setMode(m); else go('editor', p, pg.id, m);
+    };
+    items.push(h('div.spacer'), h('div.mode-tabs', { role: 'tablist', title: 'Tab switches Plan / Assemble' },
+      h('button' + (mode === 'script' ? '.on' : ''), { role: 'tab', on: { click: to('script') } }, 'Script'),
+      h('button' + (mode === 'plan' ? '.on' : ''), { role: 'tab', on: { click: to('plan') } }, 'Plan'),
+      h('button' + (mode === 'assemble' ? '.on' : ''), { role: 'tab', on: { click: to('assemble') } }, 'Assemble')), h('div.spacer'),
+    h('button.btn.small', { title: 'Comic settings: size, margin, gutter, borders', 'aria-label': 'Comic settings', on: { click: () => app.openSettings() } }, '⚙'),
     h('button.btn.small', { title: 'Export (Ctrl E)', on: { click: () => exportDialog(p, pg) } }, '⤓ Export'));
   } else items.push(h('div.spacer'));
   items.push(h('span.small.muted.save-state', { style: { minWidth: '54px', textAlign: 'right' } }, ''), h('button.icon-btn', { title: 'Settings & shortcuts', on: { click: appSettings } }, '☰'));
@@ -50,6 +59,12 @@ function stepPage(d) {
   go('editor', p, p.pages[i].id, E.mode);
 }
 app.stepPage = stepPage;
+app.openSettings = async () => {
+  const p = app.project;
+  if (!p || !(await projectSettings(p))) return;
+  if (current?.E) { current.E.fit(); current.E.redraw(); current.E.refreshSide(); }
+  else if (app.view === 'writer') go('writer', p, app.pageId);
+};
 
 async function go(view, project = app.project, pageId = null, mode = null) {
   await app.saveNow();
@@ -60,6 +75,7 @@ async function go(view, project = app.project, pageId = null, mode = null) {
   lsSet('comix.last', { view, project: project?.id || null, page: pageId });
   if (view === 'home') current = { el: await homeView() };
   else if (view === 'project') current = { el: projectView(project) };
+  else if (view === 'writer') current = writerView(project, pageId);
   else {
     const pg = project.pages.find((x) => x.id === pageId);
     const m = mode || lsGet('comix.mode', null) || (pg && pg.status !== 'plan' ? 'assemble' : 'plan');
@@ -75,6 +91,20 @@ import('./state.js').then(({ events }) => {
 });
 
 applyTheme();
+
+// ------------------------------------------------------------------ Android: back button, saving when the app is put away
+if (isNative) {
+  document.documentElement.classList.add('android');
+  const App = plugin('App');
+  App?.addListener('backButton', () => {
+    if (document.querySelector('.modal-back')) { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return; }
+    if (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement) { document.activeElement.blur(); return; }
+    if (app.view === 'editor' || app.view === 'writer') go('project', app.project);
+    else if (app.view === 'project') go('home');
+    else App.exitApp();
+  });
+  App?.addListener('pause', () => { app.saveNow(); });
+}
 
 // ------------------------------------------------------------------ middle-click paste guard (Linux)
 // On Linux a middle click pastes the "primary selection" (whatever text was last highlighted) into the
@@ -98,7 +128,7 @@ applyTheme();
   const last = lsGet('comix.last', null);
   if (last?.project) {
     const p = (await listProjects()).find((x) => x.id === last.project);
-    if (p) { if (last.view === 'editor' && p.pages.some((x) => x.id === last.page)) return go('editor', p, last.page); return go('project', p); }
+    if (p) { if ((last.view === 'editor' || last.view === 'writer') && p.pages.some((x) => x.id === last.page)) return go(last.view, p, last.page); return go('project', p); }
   }
   go('home');
 })().catch((e) => { console.error(e); toast('Something went wrong: ' + e.message, 6000); go('home'); });

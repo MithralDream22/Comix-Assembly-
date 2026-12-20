@@ -5,6 +5,7 @@ import { loadImage, isDesktop } from './store.js';
 import { h, modal, seg, select, toast, canvasBlob } from './util.js';
 import { lsGet, lsSet } from './util.js';
 import { pageMarkdown, comicMarkdown, scriptSheet } from './script.js';
+import { isNative, shareFile } from './platform.js';
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
@@ -81,6 +82,7 @@ export function pdf(pages) {
 
 export const safe = (s) => String(s || 'comic').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').trim() || 'comic';
 export async function saveBlob(name, blob, filterName, ext) {
+  if (isNative) return shareFile(name, blob);
   if (isDesktop) {
     const p = await window.desktop.saveFile(name, new Uint8Array(await blob.arrayBuffer()), [{ name: filterName, extensions: [ext] }]);
     if (p) toast('Saved ' + p.split(/[\\/]/).pop());

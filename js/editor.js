@@ -17,24 +17,38 @@ export function editorView(project, pageId, mode = 'plan') {
   const canvas = h('canvas');
   const hint = h('div.hint');
   const zoomLbl = h('span');
-  const stage = h('div.stage', canvas, hint, h('div.zoom',
+  const floatEl = h('div.float-bar.hidden');
+  const chips = h('div.chips');
+  const stage = h('div.stage', canvas, hint, floatEl, chips, h('div.zoom',
     h('button.icon-btn.sm', { title: 'Zoom out', on: { click: () => zoomBy(1 / 1.25) } }, '−'), zoomLbl,
     h('button.icon-btn.sm', { title: 'Zoom in', on: { click: () => zoomBy(1.25) } }, '+'),
     h('button.icon-btn.sm', { title: 'Fit page (0)', on: { click: () => fit() } }, '⤢')));
   const toolcol = h('div.toolcol');
+  const sideTabs = h('div.side-tabs');
   const sideBody = h('div.side-body');
-  const side = h('div.side', sideBody);
+  const side = h('div.side', sideTabs, sideBody);
   const resizer = h('div.side-resizer', { title: 'Drag to resize' });
-  const left = h('div', { style: { display: 'contents' } });
+  const left = h('div.left-slot');
   const el = h('div.editor', toolcol, left, stage, resizer, side);
+  // side panels: docked on big screens; on small ones (phones, small tablets) they open over the page
+  const compact = () => innerWidth < 1100 || innerHeight < 560;
+  const panes = lsGet(compact() ? 'comix.panes.compact' : 'comix.panes', compact() ? { left: false, right: false } : { left: true, right: true });
+  const applyPanes = () => { el.classList.toggle('hide-left', !panes.left); el.classList.toggle('hide-right', !panes.right); el.classList.toggle('compact', compact()); };
+  const togglePane = (k) => {
+    panes[k] = !panes[k];
+    if (compact() && panes[k]) panes[k === 'left' ? 'right' : 'left'] = false; // one drawer at a time on a small screen
+    lsSet(compact() ? 'comix.panes.compact' : 'comix.panes', panes); applyPanes(); buildTools(); setTimeout(size, 0);
+  };
+  applyPanes();
   const sw = lsGet('comix.sideW', 400);
   side.style.setProperty('--side-w', sw + 'px');
 
   const E = {
-    project, page, canvas, stage, hint, side: sideBody, left, mode: null, tool: 'select', sel: null,
+    project, page, canvas, stage, hint, side: sideBody, sideTabs, left, float: floatEl, chips, mode: null, touch: false,
+    get compact() { return compact(); }, showPane: (k, on = true) => { if (panes[k] !== on) togglePane(k); }, tool: 'select', sel: null,
     view: { z: 0.3, ox: 0, oy: 0 }, guides: [], keys: { alt: false, shift: false, ctrl: false, space: false },
     get s() { return project.settings; },
-    get hr() { return 9 / E.view.z; },              // handle radius in page units
+    get hr() { return (E.touch ? 16 : 9) / E.view.z; }, // handle radius in page units (bigger for fingers)
     px(n) { return n / E.view.z; },                 // screen px → page units
     toPage(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left - E.view.ox) / E.view.z, y: (e.clientY - r.top - E.view.oy) / E.view.z }; },
     toScreen(p) { return { x: p.x * E.view.z + E.view.ox, y: p.y * E.view.z + E.view.oy }; },
@@ -74,7 +88,7 @@ export function editorView(project, pageId, mode = 'plan') {
     if (s.bubble && !E.group(s.group)?.bubbles.some((b) => b.id === s.bubble)) return false;
     return true;
   };
-  function changed() { app.save(); redraw(); }
+  function changed() { app.save(); redraw(); M()?.changed?.(); }
 
   // ------------------------------------------------------------------ modes & tools
   const modes = { plan: planMode(E), assemble: assembleMode(E) };
@@ -91,7 +105,11 @@ export function editorView(project, pageId, mode = 'plan') {
   function buildTools() {
     toolcol.replaceChildren(...M().tools().map((t) => t === '-' ? h('div.sep') :
       h('button.icon-btn' + (t.id && E.tool === t.id ? '.on' : ''), { title: t.title, on: { click: () => (t.action ? t.action() : setTool(t.id)) } }, t.icon)));
-    toolcol.append(h('div.grow'), h('button.icon-btn', { title: 'Undo (Ctrl Z)', on: { click: () => restore(undo, redo) } }, '↶'), h('button.icon-btn', { title: 'Redo (Ctrl Shift Z)', on: { click: () => restore(redo, undo) } }, '↷'));
+    toolcol.append(h('div.grow'),
+      h('button.icon-btn' + (panes.left ? '.on' : ''), { title: (E.mode === 'plan' ? 'Pages' : 'Layers & images') + ' panel', 'aria-label': 'Left panel', on: { click: () => togglePane('left') } }, svgIcon('left')),
+      h('button.icon-btn' + (panes.right ? '.on' : ''), { title: (E.mode === 'plan' ? 'Panel descriptions' : 'Lettering & properties') + ' panel', 'aria-label': 'Right panel', on: { click: () => togglePane('right') } }, svgIcon('right')),
+      h('div.sep'),
+      h('button.icon-btn', { title: 'Undo (Ctrl Z)', on: { click: () => restore(undo, redo) } }, '↶'), h('button.icon-btn', { title: 'Redo (Ctrl Shift Z)', on: { click: () => restore(redo, undo) } }, '↷'));
   }
   function select(sel) { E.sel = sel; refreshSide(); redraw(); }
   let sideT = 0;
@@ -99,8 +117,11 @@ export function editorView(project, pageId, mode = 'plan') {
     cancelAnimationFrame(sideT);
     sideT = requestAnimationFrame(() => {
       const keep = sideBody.scrollTop, focus = document.activeElement?.dataset?.key;
-      sideBody.replaceChildren();
-      M().side(sideBody);
+      sideBody.replaceChildren(); sideTabs.replaceChildren();
+      M().side(sideBody, sideTabs);
+      floatEl.replaceChildren(); const fl = M().float?.(floatEl); floatEl.classList.toggle('hidden', !fl);
+      chips.replaceChildren(...(M().chips?.() || []));
+      positionFloat();
       sideBody.scrollTop = keep;
       if (focus) { const f = sideBody.querySelector(`[data-key="${CSS.escape(focus)}"]`); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch { /* not text */ } } }
     });
@@ -124,6 +145,21 @@ export function editorView(project, pageId, mode = 'plan') {
     E.view.ox = sx - (sx - E.view.ox) * k; E.view.oy = sy - (sy - E.view.oy) * k; E.view.z = z;
     redraw(); M().viewChanged?.();
   }
+  /** Keep the floating bar next to what it belongs to (above it, or below when there is no room). */
+  function positionFloat() {
+    if (floatEl.classList.contains('hidden')) return;
+    const r = M().floatAnchor?.();
+    if (!r) { floatEl.style.visibility = 'hidden'; return; }
+    const a = E.toScreen({ x: r.x, y: r.y }), b = E.toScreen({ x: r.x + r.w, y: r.y + r.h });
+    const sr = stage.getBoundingClientRect(), fw = floatEl.offsetWidth, fh = floatEl.offsetHeight;
+    let x = (a.x + b.x) / 2 - fw / 2, y = a.y - fh - 12;
+    if (y < 8) y = b.y + 12;
+    // keep clear of the chips and zoom along the bottom: else sit just inside the top of the selection
+    if (y + fh > sr.height - 52) y = clamp(a.y + 8, 8, Math.max(8, sr.height - fh - 52));
+    floatEl.style.left = clamp(x, 8, Math.max(8, sr.width - fw - 8)) + 'px';
+    floatEl.style.top = y + 'px';
+    floatEl.style.visibility = 'visible';
+  }
   function zoomBy(f) { const r = stage.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
 
   let raf = 0;
@@ -139,6 +175,7 @@ export function editorView(project, pageId, mode = 'plan') {
     ctx.imageSmoothingQuality = v.z < 0.6 ? 'medium' : 'high';
     renderPage(ctx, project, page, { editText: E.editing });
     M().overlay(ctx);
+    positionFloat();
     // snap guides
     if (E.guides.length) {
       ctx.save(); ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 1 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]);
@@ -150,7 +187,23 @@ export function editorView(project, pageId, mode = 'plan') {
 
   // ------------------------------------------------------------------ pointer
   let pan = null, active = false, lastClick = { t: 0, x: 0, y: 0 };
+  // two fingers: pinch to zoom, move to pan
+  const touches = new Map();
+  let pinch = null;
+  const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
   canvas.addEventListener('pointerdown', (e) => {
+    E.touch = e.pointerType === 'touch';
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        if (active) { active = false; M().cancel?.(); E.guides = []; }
+        const r = canvas.getBoundingClientRect(), st = pinchState();
+        pinch = { ...st, z: E.view.z, ox: E.view.ox, oy: E.view.oy, rl: r.left, rt: r.top };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     if (e.button === 1 || (e.button === 0 && E.keys.space)) { pan = { x: e.clientX, y: e.clientY, ox: E.view.ox, oy: E.view.oy }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; e.preventDefault(); return; }
     if (e.button !== 0) return;
     document.activeElement?.blur?.();
@@ -166,12 +219,21 @@ export function editorView(project, pageId, mode = 'plan') {
     M().down(p, e);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size >= 2) {
+      const st = pinchState(), z = clamp(pinch.z * (st.d / pinch.d), 0.03, 8);
+      const px = (pinch.mx - pinch.rl - pinch.ox) / pinch.z, py = (pinch.my - pinch.rt - pinch.oy) / pinch.z;
+      E.view.z = z; E.view.ox = st.mx - pinch.rl - px * z; E.view.oy = st.my - pinch.rt - py * z;
+      redraw(); M().viewChanged?.(); return;
+    }
     if (pan) { E.view.ox = pan.ox + e.clientX - pan.x; E.view.oy = pan.oy + e.clientY - pan.y; redraw(); M().viewChanged?.(); return; }
     syncKeys(e);
     const p = E.toPage(e);
     if (active) M().move(p, e); else M().hover?.(p, e);
   });
   const end = (e) => {
+    touches.delete(e.pointerId);
+    if (pinch) { if (touches.size < 2) pinch = null; return; }
     if (pan) { pan = null; canvas.style.cursor = ''; return; }
     if (!active) return;
     active = false; syncKeys(e);
@@ -228,6 +290,7 @@ export function editorView(project, pageId, mode = 'plan') {
     resizer.addEventListener('pointermove', mv); resizer.addEventListener('pointerup', up, { once: true });
   });
 
+  addEventListener('resize', applyPanes);
   const ro = new ResizeObserver(() => { const first = !canvas.width || canvas.width === 300; size(); if (first || !E._fitted) { fit(); E._fitted = true; } });
   ro.observe(stage);
   const offs = [onImageLoaded(redraw), onFontLoaded(redraw)];
@@ -240,6 +303,15 @@ export function editorView(project, pageId, mode = 'plan') {
     el, E,
     destroy() { ro.disconnect(); removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); offs.forEach((f) => f?.()); M()?.leave?.(); },
   };
+}
+
+function svgIcon(kind) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '18'); svg.setAttribute('height', '18'); svg.setAttribute('viewBox', '0 0 18 18'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = kind === 'left'
+    ? '<rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="3" width="5" height="12" rx="1" fill="currentColor" opacity=".55"/>'
+    : '<rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="3" width="5" height="12" rx="1" fill="currentColor" opacity=".55"/>';
+  return svg;
 }
 
 function inPoly(pts, p) {

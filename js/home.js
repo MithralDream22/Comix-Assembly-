@@ -4,10 +4,11 @@ import { app } from './app.js';
 import { listProjects, newProject, newPage, deleteProject, renameProject, saveProject, PAGE_SIZES, STATUSES, isDesktop, onImageLoaded, normalize } from './store.js';
 import { renderThumb } from './render.js';
 import { PRESETS, applyCells, userLayouts, userLayoutPolys } from './layouts.js';
-import { h, modal, prompt, confirm, toast, numField, switchEl, select, colorField, seg, clone, uid, fmtDate } from './util.js';
+import { h, modal, prompt, confirm, toast, numField, switchEl, select, colorField, seg, clone, uid, fmtDate, lsGet, lsSet } from './util.js';
 import { THEMES, activeTheme, pickTheme, drawBackdrop } from './themes.js';
 import { state, setSettings } from './state.js';
 import { exportDialog } from './export.js';
+import { shareProjectFile, pickAndImport, importProjectFile } from './projfile.js';
 import { newPanel } from './store.js';
 
 // ------------------------------------------------------------------ home
@@ -15,9 +16,13 @@ import { newPanel } from './store.js';
 export async function homeView() {
   const el = h('div.view');
   const grid = h('div.grid');
-  el.append(h('div.row', h('div.grow', h('h1', 'Your comics'), h('div.muted.small', isDesktop ? 'Each project is a folder in your projects folder.' : 'Projects are stored in this browser.')),
+  el.append(h('div.row', h('div.grow', h('h1', 'Your comics'), h('div.muted.small', isDesktop ? 'Each project is a folder in your projects folder. ⇪ on a comic saves it as a .comix file for other devices.' : 'Comics are kept in this app. ⇪ on a comic saves it as a .comix file for other devices.')),
     isDesktop ? h('button.btn', { on: { click: () => window.desktop.openProjectsDir() } }, '📂 Projects folder') : null,
+    h('button.btn', { title: 'Open a .comix project file saved on another device', on: { click: async () => { const p = await pickAndImport(); if (p) app.go('project', p); } } }, '⇩ Open project file'),
     h('button.btn.primary', { on: { click: createProject } }, '＋ New comic')), h('h2', 'Projects'), grid);
+  // a .comix file dropped anywhere on the home screen is imported
+  el.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  el.addEventListener('drop', async (e) => { const f = [...e.dataTransfer.files].find((x) => /\.(comix|zip)$/i.test(x.name)); if (!f) return; e.preventDefault(); const p = await importProjectFile(f); if (p) app.go('project', p); });
   const list = await listProjects();
   grid.append(h('div.tile.new', { on: { click: createProject } }, h('div.plus', '＋'), 'New comic'));
   for (const p of list) {
@@ -32,6 +37,7 @@ export async function homeView() {
       h('div.menu',
         h('button.icon-btn.sm', { title: 'Rename', on: { click: async (e) => { e.stopPropagation(); const n = await prompt('Rename comic', p.name); if (n) { await renameProject(p, n); app.go('home'); } } } }, '✎'),
         h('button.icon-btn.sm', { title: 'Duplicate', on: { click: async (e) => { e.stopPropagation(); await duplicateProject(p); app.go('home'); } } }, '⧉'),
+        h('button.icon-btn.sm', { title: 'Save as a project file (.comix) to move it to another device', 'aria-label': 'Project file', on: { click: (e) => { e.stopPropagation(); shareProjectFile(p); } } }, '⇪'),
         h('button.icon-btn.sm', { title: 'Delete', on: { click: async (e) => { e.stopPropagation(); if (await confirm('Delete comic?', `"${p.name}" and all its pages${isDesktop ? ' will be moved to the trash.' : ' will be deleted.'}`)) { await deleteProject(p); app.go('home'); } } } }, '🗑'))));
   }
   if (!list.length) grid.append(h('div.empty', { style: { gridColumn: '1/-1' } }, 'No comics yet. Start one with “New comic”.'));
@@ -71,64 +77,138 @@ async function createProject() {
 
 // ------------------------------------------------------------------ project
 
+const STATUS_DOT = { plan: '#8FD0FF', art: '#FFD479', letter: '#FFB0D8', done: '#7FE3A2' };
+const lineKey = (t) => t.trim().toLowerCase();
+/** Totals and the "before you export" checks for a whole comic. */
+export function comicReport(p) {
+  let panels = 0, lines = 0, placed = 0;
+  const checks = { unplaced: [], noImage: [], soft: [], offPage: [], noDesc: [], planning: [] };
+  const add = (k, pg, pn, extra = '') => { const pi = p.pages.indexOf(pg); checks[k].push({ pg, pi, ni: pn ? pg.panels.indexOf(pn) : -1, extra }); };
+  for (const pg of p.pages) {
+    const texts = new Set(pg.groups.flatMap((g) => g.bubbles.map((b) => lineKey(b.text))));
+    if (pg.status === 'plan') add('planning', pg);
+    for (const pn of pg.panels) {
+      panels++;
+      const dl = String(pn.dialogue || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/^[^:]{1,30}:\s*/, ''));
+      lines += dl.length;
+      for (const l of dl) { if (texts.has(lineKey(l))) placed++; else add('unplaced', pg, pn); }
+      if (!pn.imgs.length) add('noImage', pg, pn);
+      if (pn.imgs.some((im) => im.s > 1.5)) add('soft', pg, pn);
+      if (!(pn.notes || '').trim()) add('noDesc', pg, pn);
+    }
+    for (const g of pg.groups) for (const bb of g.bubbles) {
+      const half = 40;
+      if (bb.x < half || bb.y < half || bb.x > p.settings.pageW - half || bb.y > p.settings.pageH - half) { add('offPage', pg, null); break; }
+    }
+  }
+  return { panels, lines, placed, checks, images: Object.keys(p.assets).length, done: p.pages.filter((x) => x.status === 'done').length };
+}
+const pagesText = (list) => {
+  const nums = [...new Set(list.map((c) => c.pi + 1))];
+  if (!nums.length) return '';
+  const runs = [];
+  for (const n of nums) { const r = runs[runs.length - 1]; if (r && n === r[1] + 1) r[1] = n; else runs.push([n, n]); }
+  return (nums.length === 1 ? 'Page ' : 'Pages ') + runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(', ');
+};
+
 export function projectView(p) {
-  const el = h('div.view');
+  const el = h('div.view.overview');
   const offs = [];
   el._off = offs;
-  const draw = () => {
-    const done = p.pages.filter((x) => x.status === 'done').length;
-    const grid = h('div.grid');
-    el.replaceChildren(
-      h('div.row.wrap', h('div.grow',
-        h('h1', { title: 'Click to rename', style: { cursor: 'text' }, on: { click: async () => { const n = await prompt('Rename comic', p.name); if (n) { await renameProject(p, n); draw(); app.refreshTop(); } } } }, p.name),
-        h('div.muted.small', `${p.pages.length} pages · ${done} done · ${p.settings.pageW} × ${p.settings.pageH} px`)),
-        isDesktop ? h('button.btn', { on: { click: () => window.desktop.openProjectsDir(p.id) } }, '📂 Folder') : null,
-        h('button.btn', { on: { click: async () => { if (await projectSettings(p)) draw(); } } }, '⚙ Comic settings'),
-        h('button.btn', { title: 'The planning script of the whole comic as Markdown', on: { click: () => scriptDialog(p) } }, '📝 Script'),
-        h('button.btn', { on: { click: () => exportDialog(p) } }, '⤓ Export'),
-        h('button.btn.primary', { on: { click: () => addPage(p, p.pages.length).then((ok) => ok && draw()) } }, '＋ Page')),
-      h('textarea.input', { placeholder: 'Synopsis, notes, cast… (for you; also goes into CBZ exports)', value: p.description || '', style: { marginTop: '12px', minHeight: '54px' }, on: { input: (e) => { p.description = e.target.value; app.save(); } } }),
-      h('h2', 'Pages'), grid);
-    let dragFrom = -1;
-    p.pages.forEach((pg, i) => {
-      const thumb = h('div.thumb', { style: { aspectRatio: `${p.settings.pageW}/${p.settings.pageH}` } }, renderThumb(p, pg, 240));
-      const stSel = select(STATUSES, pg.status, (v) => { pg.status = v; app.save(); draw(); }, 'Status');
-      stSel.classList.add('status', pg.status);
-      stSel.style.width = 'auto'; stSel.style.minHeight = '24px'; stSel.style.padding = '1px 6px';
-      stSel.addEventListener('click', (e) => e.stopPropagation());
-      const tile = h('div.tile', {
-        draggable: true, tabindex: 0,
-        on: {
-          click: () => app.go('editor', p, pg.id),
-          keydown: (e) => { if (e.key === 'Enter') app.go('editor', p, pg.id); },
-          dragstart: (e) => { dragFrom = i; tile.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; },
-          dragend: () => tile.classList.remove('dragging'),
-          dragover: (e) => { if (dragFrom < 0) return; e.preventDefault(); const r = tile.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; tile.classList.toggle('drop-before', !after); tile.classList.toggle('drop-after', after); },
-          dragleave: () => tile.classList.remove('drop-before', 'drop-after'),
-          drop: (e) => {
-            e.preventDefault(); tile.classList.remove('drop-before', 'drop-after');
-            if (dragFrom < 0 || dragFrom === i) return;
-            const r = tile.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
-            const [m] = p.pages.splice(dragFrom, 1);
-            let to = i + (after ? 1 : 0); if (dragFrom < to) to--;
-            p.pages.splice(to, 0, m); dragFrom = -1; app.save(); draw();
-          },
-        },
+  let filter = 'all', mode = lsGet('comix.overview', 'spreads');
+  const thumbs = new Map();
+  const thumb = (pg) => { if (!thumbs.has(pg.id)) thumbs.set(pg.id, renderThumb(p, pg, 200)); return thumbs.get(pg.id); };
+  let dragFrom = -1;
+  const openPage = (pg, m) => app.go('editor', p, pg.id, m || (pg.status === 'plan' ? 'plan' : 'assemble'));
+
+  function pageTile(pg, i, { inSpread = false } = {}) {
+    const dim = filter !== 'all' && pg.status !== filter;
+    const tile = h('div.page-tile' + (inSpread ? '.in-spread' : '') + (dim ? '.dim' : ''), {
+      draggable: true, tabindex: 0, title: `${i + 1}. ${pg.name} — click to open`,
+      on: {
+        click: () => openPage(pg), keydown: (e) => { if (e.key === 'Enter') openPage(pg); },
+        dragstart: (e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; },
+        dragover: (e) => { if (dragFrom >= 0) { e.preventDefault(); tile.classList.add('drop'); } },
+        dragleave: () => tile.classList.remove('drop'),
+        drop: (e) => { e.preventDefault(); tile.classList.remove('drop'); if (dragFrom < 0 || dragFrom === i) return; const [m] = p.pages.splice(dragFrom, 1); p.pages.splice(i, 0, m); dragFrom = -1; app.save(); draw(); },
       },
-      h('span.num', i + 1), thumb,
-      h('div.name', pg.name),
-      h('div.meta', stSel, h('span.grow'), `${pg.panels.length} panel${pg.panels.length === 1 ? '' : 's'}`),
-      h('div.menu',
-        h('button.icon-btn.sm', { title: 'Rename', on: { click: async (e) => { e.stopPropagation(); const n = await prompt('Rename page', pg.name); if (n) { pg.name = n; app.save(); draw(); } } } }, '✎'),
-        h('button.icon-btn.sm', { title: 'Insert a page after this one', on: { click: async (e) => { e.stopPropagation(); if (await addPage(p, i + 1)) draw(); } } }, '＋'),
-        h('button.icon-btn.sm', { title: 'Duplicate', on: { click: (e) => { e.stopPropagation(); const c = clone(pg); c.id = uid('pg'); c.name = pg.name + ' (copy)'; c.panels.forEach((x) => { x.id = uid('pn'); }); c.groups.forEach((g) => { g.id = uid('bg'); }); p.pages.splice(i + 1, 0, c); app.save(); draw(); } } }, '⧉'),
-        h('button.icon-btn.sm', { title: 'Delete page', on: { click: async (e) => { e.stopPropagation(); if (await confirm('Delete page?', `"${pg.name}" will be removed from the comic. Its images stay in the image library.`)) { p.pages.splice(i, 1); app.save(); draw(); } } } }, '🗑')));
-      grid.append(tile);
-    });
-    grid.append(h('div.tile.new', { style: { minHeight: '160px' }, on: { click: () => addPage(p, p.pages.length).then((ok) => ok && draw()) } }, h('div.plus', '＋'), 'Add page'));
-  };
+    }, h('div.pt-thumb', { style: { aspectRatio: `${p.settings.pageW}/${p.settings.pageH}` } }, thumb(pg)));
+    return tile;
+  }
+  const label = (pg, i) => h('div.pt-label', h('span.dot', { style: { background: STATUS_DOT[pg.status] } }), i === 0 && p.pages.length > 1 ? 'Cover' : `Page ${i + 1}`);
+
+  function draw() {
+    const R = comicReport(p), cnt = (st) => p.pages.filter((x) => x.status === st).length;
+    const stat = (v, k) => h('div.stat', h('b', v), h('span', k));
+    const chip = (id, labelText, dot) => h('button.chip' + (filter === id ? '.on' : ''), { on: { click: () => { filter = id; draw(); } } }, dot ? h('span.dot', { style: { background: dot } }) : null, labelText);
+    const pagesBox = h('div' + (mode === 'spreads' ? '.spreads' : '.grid'));
+    if (mode === 'spreads') {
+      // the cover alone, then facing pages; manga reads right to left, so its pairs are mirrored
+      const groups = [[0]];
+      for (let i = 1; i < p.pages.length; i += 2) groups.push(i + 1 < p.pages.length ? [i, i + 1] : [i]);
+      for (const gr of groups) {
+        if (!p.pages[gr[0]]) continue;
+        const order = p.settings.rtl ? [...gr].reverse() : gr;
+        pagesBox.append(h('div.spread', h('div.spread-pages', ...order.map((i) => pageTile(p.pages[i], i, { inSpread: true }))),
+          h('div.spread-labels', ...order.map((i) => label(p.pages[i], i)))));
+      }
+    } else {
+      p.pages.forEach((pg, i) => {
+        const st = select(STATUSES, pg.status, (v) => { pg.status = v; app.save(); draw(); }, 'Status');
+        st.classList.add('status', pg.status); st.style.width = 'auto'; st.style.minHeight = '24px'; st.style.padding = '1px 6px';
+        st.addEventListener('click', (e) => e.stopPropagation());
+        const t = pageTile(pg, i);
+        t.append(h('div.pt-meta', label(pg, i), h('span.grow'), st),
+          h('div.pt-menu',
+            h('button.icon-btn.sm', { title: 'Rename', 'aria-label': 'Rename', on: { click: async (e) => { e.stopPropagation(); const n = await prompt('Rename page', pg.name); if (n) { pg.name = n; app.save(); draw(); } } } }, '✎'),
+            h('button.icon-btn.sm', { title: 'Insert a page after this one', 'aria-label': 'Insert page', on: { click: async (e) => { e.stopPropagation(); if (await addPage(p, i + 1)) { thumbs.clear(); draw(); } } } }, '＋'),
+            h('button.icon-btn.sm', { title: 'Duplicate', 'aria-label': 'Duplicate', on: { click: (e) => { e.stopPropagation(); const c = clone(pg); c.id = uid('pg'); c.name = pg.name + ' (copy)'; c.panels.forEach((x) => { x.id = uid('pn'); }); c.groups.forEach((g) => { g.id = uid('bg'); }); p.pages.splice(i + 1, 0, c); app.save(); draw(); } } }, '⧉'),
+            h('button.icon-btn.sm', { title: 'Delete page', 'aria-label': 'Delete page', on: { click: async (e) => { e.stopPropagation(); if (await confirm('Delete page?', `"${pg.name}" will be removed from the comic. Its images stay in the image library.`)) { p.pages.splice(i, 1); app.save(); draw(); } } } }, '🗑')));
+        pagesBox.append(t);
+      });
+    }
+    pagesBox.append(h('button.page-add', { on: { click: () => addPage(p, p.pages.length).then((ok) => { if (ok) draw(); }) } }, '＋ Page'));
+
+    const check = (list, title, tint, m) => list.length ? h('button.check', { on: { click: () => openPage(list[0].pg, m) } },
+      h('span.check-n', { style: { background: tint } }, list.length), h('span.col', { style: { gap: '1px', alignItems: 'flex-start' } }, h('b', title), h('span.small.muted', pagesText(list)))) : null;
+    const C = R.checks;
+    const checks = [
+      check(C.unplaced, 'Dialogue lines not on the page yet', '#FFB0D8', 'assemble'),
+      check(C.noImage, 'Panels with no image', '#FFD479', 'assemble'),
+      check(C.soft, 'Images shown above 150% (may look soft)', '#FFD479', 'assemble'),
+      check(C.offPage, 'Bubbles near or past the page edge', '#FF9A9A', 'assemble'),
+      check(C.noDesc, 'Panels without a description', '#8FD0FF', 'plan'),
+      check(C.planning, 'Pages still in planning', '#8FD0FF', 'plan'),
+    ].filter(Boolean);
+
+    el.replaceChildren(h('div.ov-wrap',
+      h('div.ov-main',
+        h('div.ov-head',
+          h('div.grow',
+            h('h1', { title: 'Click to rename', style: { cursor: 'text' }, on: { click: async () => { const n = await prompt('Rename comic', p.name); if (n) { await renameProject(p, n); draw(); app.refreshTop(); } } } }, p.name),
+            h('div.muted.small', `${p.pages.length} pages · ${p.settings.pageW} × ${p.settings.pageH} · ${p.settings.rtl ? 'right to left' : 'left to right'}`)),
+          stat(`${R.done}/${p.pages.length}`, 'pages done'), stat(R.panels, 'panels'), stat(`${R.placed}/${R.lines}`, 'lines lettered'), stat(R.images, 'images')),
+        h('div.row.wrap',
+          h('button.btn.small', { on: { click: () => app.go('writer', p, p.pages[0]?.id) } }, 'Script'),
+          h('button.btn.small', { on: { click: async () => { if (await projectSettings(p)) { thumbs.clear(); draw(); } } } }, '⚙ Settings'),
+          h('button.btn.small', { title: 'Save the whole comic as one .comix file to move it to another device', on: { click: () => shareProjectFile(p) } }, '⇪ Project file'),
+          isDesktop ? h('button.btn.small', { on: { click: () => window.desktop.openProjectsDir(p.id) } }, 'Folder') : null,
+          h('button.btn.small.primary', { on: { click: () => exportDialog(p) } }, '⤓ Export')),
+        h('details', { open: !!p.description }, h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Synopsis & notes'),
+          h('textarea.input', { placeholder: 'Synopsis, notes, cast… (for you; also goes into CBZ exports)', value: p.description || '', style: { marginTop: '6px', minHeight: '54px' }, on: { input: (e) => { p.description = e.target.value; app.save(); } } })),
+        h('div.row.wrap',
+          chip('all', 'All'), chip('plan', `Planning · ${cnt('plan')}`, STATUS_DOT.plan), chip('art', `Placing art · ${cnt('art')}`, STATUS_DOT.art),
+          chip('letter', `Lettering · ${cnt('letter')}`, STATUS_DOT.letter), chip('done', `Done · ${cnt('done')}`, STATUS_DOT.done),
+          h('span.grow'),
+          h('div.seg', h('button' + (mode === 'spreads' ? '.on' : ''), { on: { click: () => { mode = 'spreads'; lsSet('comix.overview', mode); draw(); } } }, 'Spreads'),
+            h('button' + (mode === 'grid' ? '.on' : ''), { on: { click: () => { mode = 'grid'; lsSet('comix.overview', mode); draw(); } } }, 'Grid'))),
+        pagesBox),
+      h('aside.ov-checks', h('b', 'Before you export'), h('div.small.muted', 'Checks across the whole comic. Click one to jump to the first page it concerns.'),
+        ...(checks.length ? checks : [h('div.check.ok', 'Everything looks ready.')]),
+        h('div.small.muted', { style: { marginTop: 'auto', paddingTop: '10px' } }, mode === 'spreads' ? 'Drag a page onto another to move it there. After the cover, pages pair up as a reader sees them.' : 'Drag pages to reorder them.'))));
+  }
   draw();
-  offs.push(onImageLoaded(() => el.querySelectorAll('.tile:not(.new) .thumb').forEach((t, i) => { const pg = p.pages[i]; if (pg) t.replaceChildren(renderThumb(p, pg, 240)); })));
+  offs.push(onImageLoaded(() => { thumbs.clear(); draw(); }));
   return el;
 }
 
@@ -174,6 +254,7 @@ export function presetGrid(project, onPick, { withBlank = false, onDelete = null
   if (withBlank) grid.prepend(h('div.preset', { title: 'Empty page', on: { click: () => onPick([]) } }, presetSvg([], s.pageW, s.pageH), 'Empty'));
   return grid;
 }
+export const addPageAt = (p, at) => addPage(p, at);
 async function addPage(p, at) {
   let polys = null;
   const prev = p.pages[at - 1];

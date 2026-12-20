@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Comix Assembly</string>
+    <string name="title_activity_main">Comix Assembly</string>
+    <string name="package_name">io.github.mithraldream22.comixassembly</string>
+    <string name="custom_url_scheme">io.github.mithraldream22.comixassembly</string>
+</resources>

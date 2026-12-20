@@ -201,7 +201,7 @@ function buildMenu() {
     { label: 'File', submenu: [{ label: 'Open projects folder', click: () => { fs.mkdirSync(projectsDir(), { recursive: true }); shell.openPath(projectsDir()); } }, { type: 'separator' }, { role: 'quit' }] },
     { label: 'Edit', submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
-    { label: 'Help', submenu: [{ label: 'Project page', click: () => shell.openExternal('https://github.com/MithralDream22/Comix-Assembly') }, { label: 'Show log file', click: () => shell.showItemInFolder(logFile()) }] },
+    { label: 'Help', submenu: [{ label: 'Project page', click: () => shell.openExternal('https://github.com/MithralDream22/Comix-Assembly-') }, { label: 'Show log file', click: () => shell.showItemInFolder(logFile()) }] },
   ]));
 }
 

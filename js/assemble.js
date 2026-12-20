@@ -8,6 +8,7 @@ import { addAsset, removeAsset, imageOf, assetBlob, isDesktop, STATUSES, SHOTS }
 import { drawImg, groupPanel } from './render.js';
 import { SHAPES, FONTS, MAX_BENDS, newBubble, newGroup, newLink, body, fontOf, tailTip, tailAnchor, anchorFromPoint, hitBubble, hitLink, hitTailTip, coreCorners, groupBounds, linkGeometry, pointToUv, bendInsertPoint } from './bubbles.js';
 import { lsGet, lsSet } from './util.js';
+import { icon } from './plan.js';
 import { state } from './state.js';
 
 export function assembleMode(E) {
@@ -72,7 +73,7 @@ export function assembleMode(E) {
 
   // ------------------------------------------------------------------ library (left column)
   const libBody = h('div.lib-body');
-  const library = h('div.library', h('div.lib-head', h('span.label.grow', 'Images'), h('button.btn.small', { title: 'Add images to this comic', on: { click: pickImages } }, '＋ Add')), libBody);
+  const library = h('div.lib-wrap', h('div.lib-head', h('span.small.muted.grow', 'Drag onto a panel, or select a panel and click'), h('button.btn.small', { title: 'Add images to this comic', on: { click: pickImages } }, '＋ Add')), libBody);
   const urls = new Map();
   function thumbUrl(id) {
     if (urls.has(id)) return urls.get(id);
@@ -535,7 +536,7 @@ export function assembleMode(E) {
   }
 
   // ------------------------------------------------------------------ side panel
-  function side(el) {
+  function propsSide(el) {
     const sb = selBubble(), si = selImg(), selPn = E.panel(E.sel?.panel);
     if (sb?.b) return bubbleSide(el, sb.g, sb.b);
     const pn = si?.pn || selPn;
@@ -573,6 +574,136 @@ export function assembleMode(E) {
         void gi))));
     }
   }
+  // ------------------------------------------------------------------ right side: Lettering · Properties
+  let tab = lsGet('comix.asmTab', 'letter');
+  const setTab = (t) => { tab = t; lsSet('comix.asmTab', t); E.refreshSide(); };
+  const lineDone = (ln) => { const t = ln.text.trim().toLowerCase(); for (const g of page.groups) for (const b of g.bubbles) if (b.text.trim().toLowerCase() === t) return { g, b }; return null; };
+  function lettering() {
+    let total = 0, placed = 0;
+    for (const pn of page.panels) for (const ln of dialogueLines(pn)) { total++; if (lineDone(ln)) placed++; }
+    return { total, placed };
+  }
+  function side(el, bar) {
+    const L = lettering();
+    const t = (id, label) => h('button.side-tab' + (tab === id ? '.on' : ''), { role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', on: { click: () => setTab(id) } }, label);
+    bar.append(t('letter', L.total ? `Lettering · ${L.placed}/${L.total}` : 'Lettering'), t('props', 'Properties'));
+    buildLayers();
+    if (tab === 'props') return propsSide(el);
+    el.append(h('div.section',
+      h('div.row', h('b.grow', 'Lettering'), h('span.small.muted', L.total ? `${L.placed} of ${L.total} lines placed` : 'No dialogue planned for this page')),
+      h('div.progress', h('div', { style: { width: (L.total ? (L.placed / L.total) * 100 : 0) + '%' } }))));
+    page.panels.forEach((pn, i) => {
+      const lines = dialogueLines(pn), shot = pn.shot ? ' · ' + pn.shot : '';
+      const box = h('div.letter-panel', h('div.label', `Panel ${i + 1}${shot}`));
+      if (!lines.length) box.append(h('div.small.muted', pn.notes ? pn.notes.split('\n')[0] : 'No dialogue.'));
+      lines.forEach((ln, k) => {
+        const done = lineDone(ln);
+        box.append(h('div.letter-line' + (done ? '.done' : ''),
+          h('span.grow', ln.who ? h('b', ln.who + ': ') : null, ln.text),
+          done ? h('button.btn.small.placed', { title: 'Select this bubble', on: { click: () => { E.sel = { group: done.g.id, bubble: done.b.id }; E.refreshSide(); E.redraw(); } } }, 'Placed')
+            : h('button.btn.small.primary', { title: 'Put this line in a speech bubble on panel ' + (i + 1), on: { click: () => bubbleFromLine(pn, ln, k) } }, 'Place')));
+      });
+      el.append(box);
+    });
+    el.append(h('p.small.muted', { style: { margin: '0 2px' } }, 'Lines come from the dialogue you wrote in Plan or Script. CAPTION lines become caption boxes, SFX lines bursts.'));
+  }
+
+  // ------------------------------------------------------------------ left side: Layers · Images
+  let leftTab = lsGet('comix.asmLeft', 'layers');
+  const layersBody = h('div.layers');
+  const leftTabs = h('div.side-tabs');
+  const leftPane = h('div.library', leftTabs, layersBody, library);
+  function buildLeft() {
+    leftTabs.replaceChildren(
+      h('button.side-tab' + (leftTab === 'layers' ? '.on' : ''), { on: { click: () => { leftTab = 'layers'; lsSet('comix.asmLeft', leftTab); buildLeft(); } } }, 'Layers'),
+      h('button.side-tab' + (leftTab === 'images' ? '.on' : ''), { on: { click: () => { leftTab = 'images'; lsSet('comix.asmLeft', leftTab); buildLeft(); } } }, `Images · ${Object.keys(project.assets).length}`));
+    layersBody.classList.toggle('hidden', leftTab !== 'layers');
+    library.classList.toggle('hidden', leftTab !== 'images');
+    if (leftTab === 'layers') buildLayers(); else buildLibrary();
+  }
+  /** Which panel a group shows in: its own (under the stencil) or the one its first bubble sits over. */
+  const groupHome = (g) => groupPanel(page, g) || (g.bubbles[0] && E.panelAt({ x: g.bubbles[0].x, y: g.bubbles[0].y })) || null;
+  let dragRow = null;
+  function buildLayers() {
+    if (leftTab !== 'layers') return;
+    const sb = selBubble(), si = selImg(), selPn = E.panel(E.sel?.panel);
+    const rows = [];
+    const row = (cls, kids, onClick, dnd) => {
+      const r = h('div.layer-row' + cls, { on: { click: onClick }, draggable: !!dnd }, ...kids);
+      if (dnd) {
+        r.addEventListener('dragstart', (e) => { dragRow = dnd; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-comix-layer', '1'); });
+        r.addEventListener('dragover', (e) => { if (dragRow && dragRow.list === dnd.list) { e.preventDefault(); r.classList.add('drop'); } });
+        r.addEventListener('dragleave', () => r.classList.remove('drop'));
+        r.addEventListener('drop', (e) => { e.preventDefault(); r.classList.remove('drop'); if (!dragRow || dragRow.list !== dnd.list || dragRow.item === dnd.item) return; E.commit(); const L = dnd.list, from = L.indexOf(dragRow.item); L.splice(from, 1); L.splice(L.indexOf(dnd.item) + (from <= L.indexOf(dnd.item) ? 1 : 0), 0, dragRow.item); dragRow = null; E.changed(); E.refreshSide(); });
+      }
+      rows.push(r);
+    };
+    const groupRow = (g) => row((sb?.g === g ? '.sel' : '') + '.child', [h('span.lr-mark.bubble', g.bubbles[0]?.shape === 'rect' ? 'T' : 'B'), h('span.nm', g.bubbles.map((b) => b.text).join(' / ') || '(empty bubble)'), h('span.lr-meta', g.place === 'below' ? 'under' : 'over')],
+      () => { E.sel = { group: g.id, bubble: g.bubbles[0].id }; E.refreshSide(); E.redraw(); }, { list: page.groups, item: g });
+    page.panels.forEach((pn, i) => {
+      row(selPn === pn && !si && !sb ? '.sel' : '', [h('span.lr-mark.panel', i + 1), h('b.nm', `Panel ${i + 1}${pn.shot ? ' · ' + pn.shot : ''}`)], () => { E.sel = { panel: pn.id }; E.refreshSide(); E.redraw(); });
+      for (const g of page.groups.filter((x) => groupHome(x) === pn).reverse()) groupRow(g);
+      for (const im of [...pn.imgs].reverse()) {
+        const a = project.assets[im.asset], img = h('img', { alt: '' });
+        thumbUrl(im.asset).then((u) => { img.src = u; });
+        row((si?.im === im ? '.sel' : '') + '.child', [h('span.lr-mark', img), h('span.nm', a?.name || 'image'), h('span.lr-meta', Math.round(im.s * 100) + '%')],
+          () => { E.sel = { panel: pn.id, img: im.id }; E.refreshSide(); E.redraw(); }, { list: pn.imgs, item: im });
+      }
+    });
+    const loose = page.groups.filter((g) => !groupHome(g));
+    if (loose.length) { rows.push(h('div.label', { style: { padding: '8px 6px 2px' } }, 'On the page')); loose.reverse().forEach(groupRow); }
+    layersBody.replaceChildren(...rows, h('p.small.muted', { style: { padding: '6px' } }, 'Drag rows to restack. Images stay inside their panel.'));
+  }
+
+  // ------------------------------------------------------------------ floating inspector at the selection
+  function float(el) {
+    const sb = selBubble(), si = selImg(), pn = E.panel(E.sel?.panel);
+    const fb = (content, title, fn, on = false, extra = '') => h('button.fb' + (on ? '.on' : '') + extra, { title, 'aria-label': title, on: { click: fn } }, content);
+    if (sb?.b) {
+      const { g, b } = sb;
+      const set = (fn) => { E.commit(); fn(); rememberStyle(b, g); E.changed(); E.refreshSide(); };
+      const shapes = [['oval', 'oval'], ['round', 'box'], ['cloud', 'cloud'], ['burst', 'burst'], ['whisper', 'whisper'], ['rect', 'caption']];
+      el.append(...shapes.map(([id, ic]) => fb(icon(ic), SHAPES.find((x) => x[0] === id)[2], () => set(() => { b.shape = id; if (id === 'rect' && b.tail.x == null) b.tail.on = false; }), b.shape === id)),
+        h('span.fb-sep'),
+        fb('−', 'Smaller text', () => set(() => { b.size = Math.max(8, b.size - 2); })), h('span.fb-val', `${b.font} · ${b.size}`), fb('+', 'Bigger text', () => set(() => { b.size = Math.min(300, b.size + 2); })),
+        fb(h('b', 'B'), 'Bold', () => set(() => { b.bold = !b.bold; }), b.bold),
+        h('span.fb-sep'),
+        fb(g.place === 'below' ? 'Under stencil' : 'Over panels', 'Over the panels, or under the panel stencil (clipped by its panel)', () => { E.commit(); g.place = g.place === 'below' ? 'above' : 'below'; prefs.place = g.place; savePrefs(); if (g.place === 'below' && !groupPanel(page, g)) { const p0 = E.panelAt({ x: b.x, y: b.y }) || page.panels[0]; g.panel = p0?.id || null; } E.changed(); E.refreshSide(); }, false, '.text'),
+        fb(icon('chain'), 'Chain the next bubble (C)', () => chainBubble()),
+        fb(icon('text'), 'Edit text (Enter)', () => startEdit(g, b)),
+        fb(icon('trash'), 'Delete bubble (Del)', () => deleteBubble(g, b), false, '.danger'));
+      return true;
+    }
+    if (si?.im) {
+      const im = si.im, set = (fn) => { E.commit(); fn(); E.changed(); E.refreshSide(); };
+      el.append(h('span.fb-title', project.assets[im.asset]?.name || 'Image'),
+        fb(icon('fill'), 'Fill the panel', () => set(() => fitInto(im, si.pn, 'cover'))), fb(icon('fit'), 'Fit inside the panel', () => set(() => fitInto(im, si.pn, 'contain'))),
+        fb(icon('flip'), 'Mirror (F)', () => set(() => { im.flip = !im.flip; }), im.flip),
+        fb(icon('rot'), 'Straighten', () => set(() => { im.rot = 0; })),
+        h('span.fb-val', Math.round(im.s * 100) + '%'),
+        fb(icon('trash'), 'Remove from the panel (Del)', () => { E.commit(); si.pn.imgs = si.pn.imgs.filter((x) => x !== im); E.sel = { panel: si.pn.id }; E.changed(); E.refreshSide(); buildLibrary(); }, false, '.danger'));
+      return true;
+    }
+    if (pn) {
+      el.append(h('span.fb-title', `Panel ${page.panels.indexOf(pn) + 1}`),
+        fb('＋ Image', 'Add an image to this panel', pickImages, false, '.text'),
+        fb('Bubble', 'New speech bubble: then click where it goes (T)', () => E.setTool('bubble'), false, '.text'));
+      return true;
+    }
+    return false;
+  }
+  function floatAnchor() {
+    if (drag || editor) return null;
+    const sb = selBubble(), si = selImg(), pn = E.panel(E.sel?.panel);
+    if (sb?.b) { const c = coreCorners(sb.b); return { x: c[0].x, y: c[0].y, w: c[2].x - c[0].x, h: c[2].y - c[0].y }; }
+    if (si?.pn || pn) return bounds((si?.pn || pn).pts);
+    return null;
+  }
+  function chips() {
+    const L = lettering();
+    return L.total ? [h('button.chip' + (L.placed === L.total ? '.on' : ''), { title: 'Lettering progress', on: { click: () => { setTab('letter'); E.showPane('right'); } } }, `${L.placed}/${L.total} lines placed`)] : [];
+  }
+
   function imageSide(el, pn, im) {
     const a = project.assets[im.asset];
     const ch = (key, fn) => (v, end) => { E.commit(key); fn(v); E.changed(); if (end) E.refreshSide(); };
@@ -674,7 +805,7 @@ export function assembleMode(E) {
       { icon: '🖼', title: 'Add images (I)', action: pickImages },
     ],
     enter() {
-      E.left.replaceChildren(library); buildLibrary();
+      E.left.replaceChildren(leftPane); buildLeft();
       st.addEventListener('dragover', onDragOver); st.addEventListener('drop', onDrop); st.addEventListener('dragleave', onDragLeave);
       addEventListener('paste', onPaste);
       E.setHint('Assemble: drag images from the library onto panels. T for a speech bubble. Tab → Plan.'); setTimeout(() => E.setHint(''), 6000);
@@ -689,6 +820,8 @@ export function assembleMode(E) {
     },
     toolChanged() { E.setHint(E.tool === 'bubble' ? 'Click where the bubble should go, then type. Esc or Ctrl+Enter finishes.' : ''); },
     viewChanged() { if (editor) editor.place(); },
+    cancel() { drag = null; E.redraw(); },
+    float, floatAnchor, chips,
     down, move, up, dbl, hover: hoverAt, key, overlay, side,
   };
 }

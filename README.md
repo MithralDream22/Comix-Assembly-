@@ -1,6 +1,6 @@
 # Comix Assembly
 
-Plan and assemble comic pages from your own art. You shape the panels, write down what happens in each one, fill them with images and letter the page with speech bubbles. Made for digital comics, as a Linux desktop app.
+Plan and assemble comic pages from your own art. You shape the panels, write down what happens in each one, fill them with images and letter the page with speech bubbles. Made for digital comics. It runs as a Linux desktop app and as an Android app (built for landscape: tablets and phones turned sideways), and comics move between them as `.comix` project files.
 
 ## Mission
 
@@ -30,6 +30,7 @@ FOSS has had an ergonomics problem for decades: the code underneath is solid, bu
 | [Bangers](https://fonts.google.com/specimen/Bangers) — shouts and sound effects (bundled) | Vernon Adams | SIL OFL 1.1 | — |
 | [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) — hand-lettered style (bundled) | Patrick Wagesreiter | SIL OFL 1.1 | — |
 | [Kalam](https://fonts.google.com/specimen/Kalam) — handwritten style (bundled) | Indian Type Foundry | SIL OFL 1.1 | [indiantypefoundry.com](https://www.indiantypefoundry.com) |
+| [Capacitor](https://capacitorjs.com) — the Android app | Ionic and Capacitor contributors | MIT | [GitHub Sponsors](https://github.com/sponsors/ionic-team) |
 | [Fontsource](https://fontsource.org) — packaging of the fonts above | Fontsource contributors | MIT | [Open Collective](https://opencollective.com/fontsource) |
 
 Comix Assembly's own source code is MIT. The fonts keep their SIL Open Font License (`LICENSES/`).
@@ -40,7 +41,7 @@ Comix Assembly's own source code is MIT. The fonts keep their SIL Open Font Lice
 
 ### Linux desktop app (AppImage)
 
-1. Download `Comix-Assembly-<version>-x86_64.AppImage` from the [Releases](https://github.com/MithralDream22/Comix-Assembly/releases) page.
+1. Download `Comix-Assembly-<version>-x86_64.AppImage` from the [Releases](https://github.com/MithralDream22/Comix-Assembly-/releases) page.
 2. Make it executable (`chmod +x Comix-Assembly-*.AppImage`, or *Properties → Allow executing as program*) and run it.
 3. Optional: [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher adds it to your application menu.
 
@@ -49,6 +50,17 @@ Comix Assembly's own source code is MIT. The fonts keep their SIL Open Font Lice
 - *Sandbox / namespace error* (Ubuntu 24.04's AppArmor): run it with `--no-sandbox`, or allow the app in AppArmor.
 
 Build it yourself with Node.js 22: `npm ci && npm run dist` (the AppImage lands in `dist/`). `npm start` runs it without packaging. Pushing a tag such as `v0.1.1` makes GitHub Actions build the AppImage and attach it to a release.
+
+### Android app (APK)
+
+1. Download `Comix-Assembly-<version>-android.apk` from the [Releases](https://github.com/MithralDream22/Comix-Assembly-/releases) page (or from the latest run in the Actions tab).
+2. Open it on the device and allow installing from this source when Android asks.
+
+The app runs in landscape. On a phone or small tablet the side panels open over the page: the two panel buttons in the tool column show and hide them. Two fingers pan and zoom the page. The back button closes dialogs, then goes back from a page to the comic and from the comic to the list. Exports and project files open Android's share sheet, so you can save them to Files or Drive or send them to another app.
+
+**Building the APK:** `npm ci && npm run android:apk` (needs JDK 21 and the Android SDK). The GitHub workflow builds it on every push.
+
+**Signing:** to update an installed app, a new APK must be signed with the same key. Add these four repository secrets (Settings → Secrets and variables → Actions) and every build is signed with your key: `ANDROID_KEYSTORE_BASE64` (the keystore file, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Without them the workflow makes a debug-signed APK instead (named `…-android-debug.apk`), which installs fine but can't update an APK signed with your key. Never commit the keystore.
 
 ### Web version
 
@@ -69,13 +81,33 @@ Images are copied in when you add them, so moving or deleting the originals neve
 
 ---
 
+## Moving comics between devices: project files
+
+**⇪** on a comic (in the list, or **⇪ Project file** in its overview) saves the whole comic as one `.comix` file: pages, panels, script, bubbles and every image. **⇩ Open project file** on the home screen brings it in on another device. You can also drop a `.comix` file onto the home screen on the desktop. If that comic is already on the device, you choose whether to replace it or keep both. A `.comix` file is an ordinary zip (`project.json` plus `images/`), so nothing is locked away.
+
 ## How it works
 
-**Comics → pages → page editor.** The home screen lists your comics. A comic shows its pages as thumbnails with a status (Planning, Placing art, Lettering, Done) and a progress bar. Drag pages to reorder them, and use the tile buttons to rename, insert after, duplicate or delete. The page editor has two modes, **✎ Plan** and **🧩 Assemble**. **Tab** switches between them.
+**Comics → overview → Script / Plan / Assemble.**
+
+- **The overview** shows a comic's pages as **spreads**, in reading order: the cover alone, then facing pages, mirrored for right-to-left comics. There is also a **grid** view with rename, insert, duplicate and delete on each page. Drag a page onto another to move it there.
+  - Along the top are totals: pages done, panels, lines lettered and images.
+  - The status chips filter the pages.
+  - The **Before you export** list catches dialogue that isn't on the page yet, panels with no image, images enlarged past 150%, bubbles at the page edge, panels without a description and pages still in planning. Click one to jump to the page.
+- **Script** is writer mode: the whole comic as one script.
+  - Each page has its notes, and each panel has a shot type, a description and dialogue lines (NAME and line). Enter starts the next line, and names you have used are suggested.
+  - An outline on the left jumps between pages and panels.
+  - On the right, a live preview of the page highlights the panel you're writing, and a cast list counts each character's lines.
+  - **＋ Panel** splits the page's largest panel; reshape it in Plan.
+- **Plan** and **Assemble** work on one page; **Tab** switches between them.
 
 ### Plan: panels and what goes in them
 
-- The page shows numbered panels. On the right, each panel gets a card with:
+- On the left, a **page strip** shows every page with its status; tap one to switch pages, or **＋ Page** to add one.
+- Selecting a panel brings up a **floating bar** next to it with the shot type, split into rows or columns, duplicate, straighten and delete.
+- The first line of each description shows inside its panel on the page.
+- Along the bottom are **chips** for snapping, guides, and margin and gutter.
+- The sidebar has tabs: **Panels** (the descriptions), **Page** (name, status, notes, guides, script out) and **Layouts**.
+- The page shows numbered panels. In the Panels tab, each panel gets a card with:
   - a **shot type** drop-down (establishing, wide, medium, close-up, over the shoulder, POV, low angle…). Its short code, such as CU, appears next to the panel number on the page;
   - a **description** box for what we see;
   - a **dialogue** box, one line each (`NAME: line`, `CAPTION: …`, `SFX: …`).
@@ -110,7 +142,7 @@ There is no print bleed, since this is for digital comics.
 
 ### Assemble: art in the panels
 
-- The **Images** column is the comic's image library.
+- On the left, **Layers** lists every panel with its images and bubbles, as a tree. Click a row to select it, and drag rows to restack them. **Images** is the image library:
   - Add images with **＋ Add**, by dropping files from your file manager, or by pasting.
   - Drag an image onto a panel, or select a panel and click the image.
   - Dropping several files onto a panel fills the next empty panels too.
@@ -118,6 +150,11 @@ There is no print bleed, since this is for digital comics.
 - Each panel is a **stencil**: images can be moved, scaled from the corners, rotated with the round knob (Shift: 15° steps; it settles on 0°/90°) and flipped (F), and they only ever show inside their own panel. While an image is selected, the part hidden by the stencil shows faintly so you can place it with care.
 - Several images can share a panel. Order them in the side panel.
 - **Fill panel**, **Fit** and **1:1** reset the placement. Images can also be moved to another panel.
+- On the right, **Lettering** is a checklist of the page's dialogue with a progress bar. Each line shows **Placed** (click to select its bubble) or **Place**, which drops it onto its panel as a bubble (CAPTION lines become caption boxes, SFX lines become bursts). **Properties** holds every setting of the selected image, bubble or panel.
+- A **floating inspector** follows the selection:
+  - for a bubble: shape, text size, bold, over or under the stencil, chain, edit, delete;
+  - for an image: fill, fit, flip, straighten, delete;
+  - for an empty panel: add an image, or start a bubble.
 - The script you wrote in Plan is shown beside the panel you're working on. Click 💬 next to a dialogue line to drop it onto the panel as a speech bubble (CAPTION lines become caption boxes, SFX lines become bursts).
 
 ### Speech bubbles
@@ -180,7 +217,11 @@ Everything saves automatically. A pen tablet (or a tablet through Weylus) works 
 desktop/        Electron shell: projects folder, file dialogs, save-before-close
 index.html      entry point
 css/app.css     layout and components
-js/main.js      top bar and navigation
+js/main.js      top bar, navigation, Android back button
+js/writer.js    Script (writer) mode
+js/projfile.js  .comix project files (export / import)
+js/platform.js  desktop / Android / web differences (sharing files on Android)
+android/        the Android app (Capacitor); scripts/build-web.mjs copies the app into www/ for it
 js/home.js      comics and pages views, layout picker, settings dialogs
 js/editor.js    page editor: canvas, zoom/pan, undo, keyboard
 js/plan.js      Plan mode: panel editing, snapping, cuts, layouts, panel notes

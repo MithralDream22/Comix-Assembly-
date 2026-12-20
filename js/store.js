@@ -126,6 +126,13 @@ export async function addAsset(p, name, data) {
   cache.set(p.id + '/' + id, Promise.resolve(img));
   return rec;
 }
+/** Store an image file that already has its record in p.assets (used when importing a project file). */
+export async function putAssetData(p, file, data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+  if (D) await D.writeAsset(p.id, file, bytes);
+  else await tx('assets', 'readwrite', (s) => s.put(new Blob([bytes], { type: mimeOf(file) }), p.id + '/' + file));
+  for (const key of [...cache.keys()]) if (key.startsWith(p.id + '/')) { cache.delete(key); ready.delete(key); }
+}
 export async function removeAsset(p, id) {
   const a = p.assets[id];
   if (!a) return;
