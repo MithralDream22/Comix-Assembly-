@@ -147,6 +147,12 @@ There is no print bleed, since this is for digital comics.
   - Drag an image onto a panel, or select a panel and click the image.
   - Dropping several files onto a panel fills the next empty panels too.
   - The badge shows how often an image is used.
+- **🗂️ Atelier** (desktop app, while [AI Atelier](https://github.com/MithralDream22/ai-atelier) runs) looks up images in your AI Atelier library:
+  - Pick an AI Atelier **project** and the **statuses** you want (Final · pre-upscale and Final · upscaled to start with), plus ★ favourites only and a prompt search if you like.
+  - Click an image to put it into the selected panel, or drag it onto any panel. It's copied into the comic, so the comic keeps working without AI Atelier.
+  - **⇢ Fill empty panels** puts the next unused images of the list into this page's empty panels, in order.
+  - ✓ marks images this comic already uses. The filter is saved with the comic, so each comic stays linked to its AI Atelier project.
+  - On Android this tab will appear once AI Atelier for Android exists.
 - Each panel is a **stencil**: images can be moved, scaled from the corners, rotated with the round knob (Shift: 15° steps; it settles on 0°/90°) and flipped (F), and they only ever show inside their own panel. While an image is selected, the part hidden by the stencil shows faintly so you can place it with care.
 - Several images can share a panel. Order them in the side panel.
 - **Fill panel**, **Fit** and **1:1** reset the placement. Images can also be moved to another panel.
@@ -225,7 +231,8 @@ android/        the Android app (Capacitor); scripts/build-web.mjs copies the ap
 js/home.js      comics and pages views, layout picker, settings dialogs
 js/editor.js    page editor: canvas, zoom/pan, undo, keyboard
 js/plan.js      Plan mode: panel editing, snapping, cuts, layouts, panel notes
-js/assemble.js  Assemble mode: image library, stencilled images, speech bubbles
+js/assemble.js  Assemble mode: image library, AI Atelier tab, stencilled images, speech bubbles
+js/atelier.js   AI Atelier as an image source (desktop link; prepared for an Android plugin)
 js/bubbles.js   bubble geometry, tails, trails/merges, drawing
 js/render.js    draws a page (shared by the editor, thumbnails and export)
 js/layouts.js   layout presets and saved layouts

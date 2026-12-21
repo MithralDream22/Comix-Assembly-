@@ -327,3 +327,16 @@ details > summary { list-style-position: inside; }
   .float-bar .fb { min-width: 38px; height: 38px; }
   .pt-menu { opacity: 1; }
 }
+
+/* ---------------------------------------------------------------- AI Atelier tab (assemble, left column) */
+.library .at-head { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); }
+.library .at-head select, .library .at-head .at-q { width: 100%; }
+.at-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.at-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 11px; cursor: pointer; opacity: .7; }
+.at-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
+.at-chip.on { opacity: 1; border-color: var(--st, var(--accent)); background: color-mix(in srgb, var(--st, var(--accent)) 22%, transparent); }
+.at-chip.fav.on { color: #fbbf24; border-color: #fbbf24; }
+.library .at-item { border-bottom: 3px solid var(--st); }
+.library .at-item .at-fav { position: absolute; left: 4px; top: 2px; color: #fbbf24; font-size: 12px; text-shadow: 0 0 3px #000; }
+.library .at-foot { padding: 6px 10px; display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.library .at-off { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 4px 0; }

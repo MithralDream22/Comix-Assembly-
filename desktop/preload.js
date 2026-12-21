@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('desktop', {
   writeInto: call('fs:write-into'),
   showItem: call('shell:show'),
   log: call('log'),
+  /** AI Atelier link: atelier('GET', 'images?project=…') → {running, …answer}; atelierBytes('thumb/12') → {data}. */
+  atelier: (method, route, body) => ipcRenderer.invoke('atelier', method, route, body),
+  atelierBytes: (route) => ipcRenderer.invoke('atelier:bytes', route),
   /** Empties the Linux primary selection (synchronously, so it happens before the paste would). */
   clearSelection: () => ipcRenderer.sendSync('clipboard:clear-selection'),
   /** Called before the window closes; the app saves, then calls flushed(). */

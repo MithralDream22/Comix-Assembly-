@@ -155,6 +155,46 @@ ipcMain.handle('fs:write-into', async (_e, dir, name, data) => {
 });
 // middle-click paste guard: empty the primary selection before a middle click can paste it
 ipcMain.on('clipboard:clear-selection', (e) => { try { clipboard.clear('selection'); } catch { /* not on this platform */ } e.returnValue = true; });
+// ------------------------------------------------------------------ AI Atelier link
+// AI Atelier (the image library) writes link.json into its data folder while it runs: port + token.
+// Comix Assembly looks images up there by project and status (see AI Atelier's docs/LINK.md).
+function atelierDataDir() {
+  if (process.env.ATELIER_DATA) return process.env.ATELIER_DATA;
+  if (process.platform === 'win32') return path.join(process.env.APPDATA || app.getPath('appData'), 'AI Atelier');
+  if (process.platform === 'darwin') return path.join(app.getPath('home'), 'Library', 'Application Support', 'AI Atelier');
+  return path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share'), 'ai-atelier');
+}
+function atelierLink() {
+  try { const l = JSON.parse(fs.readFileSync(path.join(atelierDataDir(), 'link.json'), 'utf8')); return l?.port && l?.token ? l : null; } catch { return null; }
+}
+/** GET/POST /api/link/<route>. binary=true returns the raw bytes (thumbnails, files). */
+function atelierRequest(method, route, body, binary = false) {
+  const l = atelierLink();
+  if (!l) return Promise.resolve({ running: false });
+  return new Promise((resolve) => {
+    const data = body ? Buffer.from(JSON.stringify(body)) : null;
+    const req = require('node:http').request({
+      host: '127.0.0.1', port: l.port, path: '/api/link/' + route, method, timeout: binary ? 30000 : 5000,
+      headers: { 'X-Atelier-Token': l.token, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}) },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (d) => chunks.push(d));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        if (binary) return resolve(res.statusCode === 200 ? { running: true, status: 200, type: res.headers['content-type'] || '', data: new Uint8Array(buf) } : { running: true, status: res.statusCode });
+        try { resolve({ running: true, status: res.statusCode, ...JSON.parse(buf.toString('utf8')) }); } catch { resolve({ running: true, status: res.statusCode, error: 'bad answer' }); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', (e) => resolve({ running: false, error: e.message }));
+    if (data) req.write(data);
+    req.end();
+  });
+}
+const okRoute = (r) => /^[a-z/0-9?=&.,%_-]+$/i.test(r || '');
+ipcMain.handle('atelier', (_e, method, route, body) => (okRoute(route) ? atelierRequest(method, route, body) : { running: false, error: 'bad route' }));
+ipcMain.handle('atelier:bytes', (_e, route) => (okRoute(route) ? atelierRequest('GET', route, null, true) : { running: false }));
+
 ipcMain.handle('shell:show', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('log', (_e, msg) => log('app:', String(msg).slice(0, 2000)));
 
