@@ -133,14 +133,11 @@ export function assembleMode(E) {
     importFiles(files.map((f, i) => Object.assign(f, { name: f.name || `pasted-${i + 1}.png` })), pn);
   };
 
-  // ------------------------------------------------------------------ AI Atelier (left column tab)
+  // ------------------------------------------------------------------ AI Atelier
   // Look images up in AI Atelier by project and status, then click / drag them into panels.
   // The filter is saved with the comic, so a comic stays linked to its Atelier project.
   const af = Object.assign({ project: '', status: ['pre', 'upscaled'], fav: false, q: '' }, project.settings.atelier || {});
   const saveAf = () => { project.settings.atelier = { ...af }; app.save(); };
-  const atHead = h('div.at-head'), atBody = h('div.lib-body.at-body'), atFoot = h('div.at-foot');
-  const atPane = h('div.lib-wrap.at-wrap', atHead, atBody, atFoot);
-  let atInfo = null, atList = [], atTotal = 0, atSeq = 0;
   const usedPaths = () => { const u = usage(), out = new Set(); for (const a of Object.values(project.assets)) if (a.src?.path && u[a.id]) out.add(a.src.path); return out; };
 
   /** The asset for an Atelier image: reused if this comic already has it, else copied in. */
@@ -153,79 +150,130 @@ export function assembleMode(E) {
     return rec;
   }
   async function placeAtelier(img, pn, at = null) {
-    if (!pn) { toast('Select a panel first, or drag the image onto one'); return; }
+    if (!pn) { toast('Select a panel first, or drag the image onto one'); return false; }
     let a;
-    try { a = await importAtelier(img); } catch (e) { toast(e.message); return; }
+    try { a = await importAtelier(img); } catch (e) { toast(e.message); return false; }
     E.commit();
     const im = putImage(a.id, pn, at);
     E.sel = { panel: pn.id, img: im.id };
-    E.changed(); E.refreshSide(); drawAtelierItems(); buildLeftCount();
+    E.changed(); E.refreshSide(); sideAt.redraw(); buildLeftCount();
+    return true;
   }
-  async function fillEmpty() {
-    const empties = page.panels.filter((pn) => !pn.imgs.length);
-    if (!empties.length) { toast('Every panel on this page already has an image'); return; }
-    const used = usedPaths();
-    const next = atList.filter((img) => !used.has(img.path)).slice(0, empties.length);
-    if (!next.length) { toast('No unused images in this list'); return; }
-    const assets = [];
-    for (const img of next) { try { assets.push(await importAtelier(img)); } catch (e) { toast(e.message); return; } }
-    E.commit();
-    assets.forEach((a, i) => putImage(a.id, empties[i]));
-    E.changed(); E.refreshSide(); drawAtelierItems(); buildLeftCount();
-    toast(`${assets.length} panel${assets.length === 1 ? '' : 's'} filled from AI Atelier`);
-  }
-  function drawAtelierItems() {
-    const used = usedPaths();
-    atBody.replaceChildren(...atList.map((img) => {
-      const el = h('img', { alt: img.name });
-      atelier.thumbUrl(img.id).then((u) => { el.src = u; });
-      const st = atelier.STATUSES.find((x) => x.key === img.status);
-      return h('div.lib-item.at-item', {
-        title: `${img.name}\n${img.width} × ${img.height} · ${st?.label || ''}${img.fav ? ' · ★' : ''}\nDrag onto a panel, or select a panel and click`, draggable: true,
-        style: { '--st': st?.color || 'transparent' },
-        on: {
-          dragstart: (e) => { e.dataTransfer.setData('text/x-atelier-image', JSON.stringify(img)); e.dataTransfer.effectAllowed = 'copy'; },
-          click: () => placeAtelier(img, E.panel(E.sel?.panel)),
-        },
-      }, el, img.fav ? h('span.at-fav', '★') : null, used.has(img.path) ? h('span.used', { title: 'Already used in this comic' }, '✓') : null);
-    }));
-    if (!atList.length) atBody.append(h('div.small.muted', { style: { gridColumn: '1/-1', padding: '8px 2px' } }, atInfo ? 'No images match this filter.' : ''));
-  }
-  async function loadAtelier(more = false) {
-    const seq = ++atSeq;
-    const r = await atelier.images({ project: af.project, status: af.status, fav: af.fav, q: af.q, offset: more ? atList.length : 0, limit: 120 });
-    if (seq !== atSeq) return;
-    if (!r) { atList = []; atTotal = 0; }
-    else { atList = more ? atList.concat(r.images) : r.images; atTotal = r.total; }
-    drawAtelierItems();
-    atFoot.replaceChildren(...[
-      h('span.small.muted.grow', r ? `${atList.length} of ${atTotal}` : ''),
-      atList.length < atTotal ? h('button.btn.small', { on: { click: () => loadAtelier(true) } }, 'More') : null,
-      h('button.btn.small.primary', { title: 'Put the next unused images of this list into the empty panels of this page, in order', disabled: !atList.length, on: { click: fillEmpty } }, '⇢ Fill empty panels')].filter(Boolean));
-  }
-  let qTimer = 0;
-  async function buildAtelier() {
-    atHead.replaceChildren(h('div.small.muted', 'Connecting to AI Atelier…'));
-    atBody.replaceChildren(); atFoot.replaceChildren();
-    atInfo = await atelier.info();
-    if (!atInfo) {
-      atHead.replaceChildren(h('div.at-off', h('b', 'AI Atelier isn’t running.'), h('div.small.muted', 'Start AI Atelier to pick images by project and status here. Images you already put into this comic stay in its Images tab.'), h('button.btn.small', { on: { click: buildAtelier } }, '↻ Try again')));
-      return;
+
+  /**
+   * An AI Atelier browser: filter row, image grid and footer. Used in the left column and, bigger,
+   * in the image picker. onPick(img) runs on click; draggable lets images be dragged onto panels.
+   */
+  function atelierBrowser({ onPick, draggable = false, extraHead = null }) {
+    const head = h('div.at-head'), body = h('div.lib-body.at-body'), foot = h('div.at-foot');
+    let info = null, list = [], total = 0, seq = 0, qTimer = 0;
+    function redraw() {
+      const used = usedPaths();
+      body.replaceChildren(...list.map((img) => {
+        const el = h('img', { alt: img.name, loading: 'lazy' });
+        atelier.thumbUrl(img.id).then((u) => { el.src = u; });
+        const st = atelier.STATUSES.find((x) => x.key === img.status);
+        return h('div.lib-item.at-item', {
+          title: `${img.name}\n${img.width} × ${img.height} · ${st?.label || ''}${img.fav ? ' · ★' : ''}`, draggable,
+          style: { '--st': st?.color || 'transparent', '--ar': img.width && img.height ? `${img.width} / ${img.height}` : '1' },
+          on: {
+            dragstart: (e) => { e.dataTransfer.setData('text/x-atelier-image', JSON.stringify(img)); e.dataTransfer.effectAllowed = 'copy'; },
+            click: () => onPick(img),
+          },
+        }, el, img.fav ? h('span.at-fav', '★') : null, used.has(img.path) ? h('span.used', { title: 'Already used in this comic' }, '✓') : null);
+      }));
+      if (!list.length) body.append(h('div.small.muted', { style: { gridColumn: '1/-1', padding: '8px 2px' } }, info ? 'No images match this filter.' : ''));
     }
-    const projects = atInfo.projects.filter((p) => !p.archived || p.uuid === af.project);
-    if (af.project && af.project !== 'none' && !projects.some((p) => p.uuid === af.project)) af.project = '';
-    const q = h('input.input.at-q', { type: 'search', placeholder: 'Search prompts…', value: af.q });
-    q.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { af.q = q.value; saveAf(); loadAtelier(); }, 300); });
-    const chips = h('div.at-chips', atelier.STATUSES.map((st) => h('button.at-chip' + (af.status.includes(st.key) ? '.on' : ''), {
-      style: { '--st': st.color }, title: af.status.length ? 'Show images with this status too' : 'Only this status',
-      on: { click: (e) => { af.status = af.status.includes(st.key) ? af.status.filter((k) => k !== st.key) : [...af.status, st.key]; e.currentTarget.classList.toggle('on'); saveAf(); loadAtelier(); } },
-    }, h('i'), st.label)));
-    const fav = h('button.at-chip.fav' + (af.fav ? '.on' : ''), { title: 'Only favourites', on: { click: (e) => { af.fav = !af.fav; e.currentTarget.classList.toggle('on'); saveAf(); loadAtelier(); } } }, '★');
-    chips.prepend(fav);
-    atHead.replaceChildren(
-      selectEl([['', 'All projects'], ['none', 'No project'], ...projects.map((p) => [p.uuid, `${p.name} · ${p.count}`])], af.project, (v) => { af.project = v; saveAf(); loadAtelier(); }, 'The AI Atelier project this comic draws from'),
-      chips, q);
-    loadAtelier();
+    async function load(more = false) {
+      const my = ++seq;
+      const r = await atelier.images({ project: af.project, status: af.status, fav: af.fav, q: af.q, offset: more ? list.length : 0, limit: 120 });
+      if (my !== seq) return;
+      if (!r) { list = []; total = 0; } else { list = more ? list.concat(r.images) : r.images; total = r.total; }
+      redraw();
+      foot.replaceChildren(...[
+        h('span.small.muted.grow', r ? `${list.length} of ${total}` : ''),
+        list.length < total ? h('button.btn.small', { on: { click: () => load(true) } }, 'More') : null].filter(Boolean));
+    }
+    async function build() {
+      head.replaceChildren(h('div.small.muted', 'Connecting to AI Atelier…'));
+      body.replaceChildren(); foot.replaceChildren();
+      info = await atelier.info();
+      if (!info) {
+        head.replaceChildren(h('div.at-off', h('b', 'AI Atelier isn’t running.'), h('div.small.muted', 'Start AI Atelier to pick images by project and status here. Images you already put into this comic stay in its Images tab.'), h('button.btn.small', { on: { click: build } }, '↻ Try again')));
+        return;
+      }
+      const projects = info.projects.filter((p) => !p.archived || p.uuid === af.project);
+      if (af.project && af.project !== 'none' && !projects.some((p) => p.uuid === af.project)) af.project = '';
+      const q = h('input.input.at-q', { type: 'search', placeholder: 'Search prompts…', value: af.q });
+      q.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { af.q = q.value; saveAf(); load(); }, 300); });
+      const chips = h('div.at-chips', atelier.STATUSES.map((st) => h('button.at-chip' + (af.status.includes(st.key) ? '.on' : ''), {
+        style: { '--st': st.color }, title: af.status.length ? 'Show images with this status too' : 'Only this status',
+        on: { click: (e) => { af.status = af.status.includes(st.key) ? af.status.filter((k) => k !== st.key) : [...af.status, st.key]; e.currentTarget.classList.toggle('on'); saveAf(); load(); } },
+      }, h('i'), st.label)));
+      chips.prepend(h('button.at-chip.fav' + (af.fav ? '.on' : ''), { title: 'Only favourites', on: { click: (e) => { af.fav = !af.fav; e.currentTarget.classList.toggle('on'); saveAf(); load(); } } }, '★'));
+      const proj = selectEl([['', 'All projects'], ['none', 'No project'], ...projects.map((p) => [p.uuid, `${p.name} · ${p.count}`])], af.project, (v) => { af.project = v; saveAf(); load(); }, 'The AI Atelier project this comic draws from');
+      head.replaceChildren(extraHead ? h('div.row', proj, extraHead) : proj, chips, q);
+      load();
+    }
+    return { head, body, foot, build, redraw };
+  }
+  const sideAt = atelierBrowser({
+    draggable: true,
+    onPick: (img) => { const pn = E.panel(E.sel?.panel); if (pn) placeAtelier(img, pn); else openPicker(null, 'atelier'); },
+    extraHead: h('button.icon-btn.sm', { title: 'Open the big image picker', 'aria-label': 'Open the big image picker', on: { click: () => openPicker(E.panel(E.sel?.panel), 'atelier') } }, '⤢'),
+  });
+  const atPane = h('div.lib-wrap.at-wrap', sideAt.head, sideAt.body, sideAt.foot);
+  const buildAtelier = () => sideAt.build();
+
+  // ------------------------------------------------------------------ the image picker (pop-up)
+  // A big view of AI Atelier and of this comic's images, for choosing what goes into a panel.
+  // On phones it fills the screen. Picking puts the image in the panel and closes the picker.
+  function openPicker(pn, which = null) {
+    let tab = which || lsGet('comix.pickerTab', atelier.supported() ? 'atelier' : 'comic');
+    if (tab === 'atelier' && !atelier.supported()) tab = 'comic';
+    let size = lsGet('comix.pickerSize', 180);
+    const close = () => { back.remove(); removeEventListener('keydown', key, true); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const target = () => pn || E.panel(E.sel?.panel);
+    const done = async (fn) => { const t = target(); if (!t) { toast('Select a panel first'); return; } if (await fn(t)) close(); };
+    const at = atelierBrowser({ onPick: (img) => done((t) => placeAtelier(img, t)) });
+    const comicBody = h('div.lib-body.pk-comic');
+    function drawComic() {
+      const used = usage();
+      const items = Object.values(project.assets).sort((a, b) => (b.added || 0) - (a.added || 0));
+      comicBody.replaceChildren(...items.map((a) => {
+        const img = h('img', { alt: a.name, loading: 'lazy' });
+        thumbUrl(a.id).then((u) => { img.src = u; });
+        return h('div.lib-item', { title: `${a.name}\n${a.w} × ${a.h}`, style: { '--ar': `${a.w} / ${a.h}` },
+          on: { click: () => done((t) => { E.commit(); const im = putImage(a.id, t); E.sel = { panel: t.id, img: im.id }; E.changed(); E.refreshSide(); buildLibrary(); return true; }) } },
+        img, used[a.id] ? h('span.used', { title: `Used ${used[a.id]}× in this comic` }, used[a.id]) : null);
+      }));
+      if (!items.length) comicBody.append(h('div.small.muted', { style: { gridColumn: '1/-1', padding: '8px 2px' } }, 'This comic has no images yet.'));
+    }
+    const atWrap = h('div.pk-pane', at.head, at.body, at.foot), comicWrap = h('div.pk-pane', comicBody);
+    const tabs = h('div.side-tabs');
+    function show() {
+      lsSet('comix.pickerTab', tab);
+      tabs.replaceChildren(...[
+        atelier.supported() ? h('button.side-tab' + (tab === 'atelier' ? '.on' : ''), { on: { click: () => { tab = 'atelier'; show(); } } }, '🗂️ AI Atelier') : null,
+        h('button.side-tab' + (tab === 'comic' ? '.on' : ''), { on: { click: () => { tab = 'comic'; show(); } } }, `This comic · ${Object.keys(project.assets).length}`)].filter(Boolean));
+      atWrap.classList.toggle('hidden', tab !== 'atelier'); comicWrap.classList.toggle('hidden', tab !== 'comic');
+      if (tab === 'atelier' && !at.body.childElementCount) at.build(); else if (tab === 'comic') drawComic();
+    }
+    const sizeIn = h('input', { type: 'range', min: 100, max: 360, step: 10, value: size, title: 'Thumbnail size', 'aria-label': 'Thumbnail size' });
+    const box = h('div.modal.picker', { style: { '--thumb': size + 'px' } },
+      h('div.pk-top', h('div.modal-title.grow', pn ? `Image for panel ${page.panels.indexOf(pn) + 1}` : 'Images'),
+        h('label.pk-size', h('span', '▫'), sizeIn, h('span', '◻')),
+        h('button.icon-btn', { title: 'Close (Esc)', 'aria-label': 'Close', on: { click: close } }, '✕')),
+      tabs, atWrap, comicWrap,
+      h('div.modal-btns', h('span.small.muted.grow', 'Click an image to put it in the panel.'),
+        h('button.btn', { on: { click: async () => { const t = target(); close(); if (t) E.sel = { panel: t.id }; await pickImages(); } } }, '📁 From files…'),
+        h('button.btn', { on: { click: close } }, 'Cancel')));
+    sizeIn.addEventListener('input', () => { size = Number(sizeIn.value); box.style.setProperty('--thumb', size + 'px'); lsSet('comix.pickerSize', size); });
+    const back = h('div.modal-back', { on: { pointerdown: (e) => { if (e.target === back) close(); } } }, box);
+    document.body.append(back);
+    addEventListener('keydown', key, true);
+    show();
   }
 
   // ------------------------------------------------------------------ bubbles
@@ -490,7 +538,7 @@ export function assembleMode(E) {
     const hit = hitGroups(p);
     if (hit) { E.sel = { group: hit.g.id, bubble: hit.b.id }; E.refreshSide(); startEdit(hit.g, hit.b); return true; }
     const pn = E.panelAt(p);
-    if (pn && !pn.imgs.length) { E.sel = { panel: pn.id }; pickImages(); return true; }
+    if (pn && !pn.imgs.length) { E.sel = { panel: pn.id }; E.refreshSide(); openPicker(pn); return true; }
     return false;
   }
   function hoverAt(p) {
@@ -642,7 +690,7 @@ export function assembleMode(E) {
       const n = page.panels.indexOf(pn) + 1;
       el.append(h('div.section', h('div.label', `Panel ${n}`),
         scriptRef(pn),
-        h('div.row.wrap', h('button.btn.small', { on: { click: pickImages } }, '＋ Add image'),
+        h('div.row.wrap', h('button.btn.small', { on: { click: () => openPicker(pn) } }, '＋ Add image'),
           h('button.btn.small', { title: 'New speech bubble in this panel (T, then click)', on: { click: () => E.setTool('bubble') } }, '💬 Bubble')),
         colorField('Panel background', pn.color || project.settings.panelColor, (v, end) => { if (end) E.commit(); pn.color = v; E.changed(); })));
       if (si?.im) imageSide(el, si.pn, si.im);
@@ -661,7 +709,7 @@ export function assembleMode(E) {
     } else {
       el.append(h('div.section', h('div.label', 'Page'),
         h('div.row', h('span.small.muted', 'Status'), selectEl(STATUSES, page.status, (v) => { page.status = v; app.save(); }, 'Page status')),
-        h('p.small.muted', { style: { margin: 0 } }, 'Click a panel, then add an image, or drag images from the library onto panels. Double-click an empty panel to pick a file. Images stay inside their panel; the hidden part shows faintly while selected.'),
+        h('p.small.muted', { style: { margin: 0 } }, 'Click a panel, then add an image, or drag images from the library onto panels. Double-click an empty panel to choose an image. Images stay inside their panel; the hidden part shows faintly while selected.'),
         h('p.small.muted', { style: { margin: 0 } }, 'Speech bubbles: press T (or 💬) and click. C chains another bubble to the selected one.')));
       const notes = page.panels.map((pn, i) => (pn.notes || pn.dialogue || pn.shot) ? h('div.row', { style: { alignItems: 'flex-start' } }, h('span.badge', i + 1), h('div.grow', scriptRef(pn))) : null).filter(Boolean);
       if (notes.length) el.append(h('div.section', h('div.label', 'Script for this page'), ...notes));
@@ -691,7 +739,7 @@ export function assembleMode(E) {
       h('div.row', h('b.grow', 'Lettering'), h('span.small.muted', L.total ? `${L.placed} of ${L.total} lines placed` : 'No dialogue planned for this page')),
       h('div.progress', h('div', { style: { width: (L.total ? (L.placed / L.total) * 100 : 0) + '%' } }))));
     page.panels.forEach((pn, i) => {
-      const lines = dialogueLines(pn), shot = pn.shot ? ' · ' + pn.shot : '';
+      const lines = dialogueLines(pn), shot = pn.shot ? ' · ' + (SHOTS.find(([c]) => c === pn.shot)?.[1] || pn.shot) : '';
       const box = h('div.letter-panel', h('div.label', `Panel ${i + 1}${shot}`));
       if (!lines.length) box.append(h('div.small.muted', pn.notes ? pn.notes.split('\n')[0] : 'No dialogue.'));
       lines.forEach((ln, k) => {
@@ -788,7 +836,7 @@ export function assembleMode(E) {
     }
     if (pn) {
       el.append(h('span.fb-title', `Panel ${page.panels.indexOf(pn) + 1}`),
-        fb('＋ Image', 'Add an image to this panel', pickImages, false, '.text'),
+        fb('＋ Image', 'Choose an image for this panel', () => openPicker(pn), false, '.text'),
         fb('Bubble', 'New speech bubble: then click where it goes (T)', () => E.setTool('bubble'), false, '.text'));
       return true;
     }

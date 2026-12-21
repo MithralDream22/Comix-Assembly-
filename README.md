@@ -108,7 +108,7 @@ Images are copied in when you add them, so moving or deleting the originals neve
 - Along the bottom are **chips** for snapping, guides, and margin and gutter.
 - The sidebar has tabs: **Panels** (the descriptions), **Page** (name, status, notes, guides, script out) and **Layouts**.
 - The page shows numbered panels. In the Panels tab, each panel gets a card with:
-  - a **shot type** drop-down (establishing, wide, medium, close-up, over the shoulder, POV, low angle…). Its short code, such as CU, appears next to the panel number on the page;
+  - a **shot type** drop-down (establishing, wide, medium, close-up, over the shoulder, POV, low angle…). Its name appears next to the panel number on the page, or under it if the panel is narrow; only where even that would be too small to read does the short code (such as CU) stand in;
   - a **description** box for what we see;
   - a **dialogue** box, one line each (`NAME: line`, `CAPTION: …`, `SFX: …`).
   
@@ -118,6 +118,8 @@ Images are copied in when you add them, so moving or deleting the originals neve
   - **Drag an edge** to move just that side. Straight edges stay straight.
   - **Drag inside a panel** to move it with all four corners, along with its images and bubbles.
   - **Double-click an edge** to add a corner. Select a corner and press **Delete** to remove it.
+  - **Slanted gutters:** a corner or a slanted edge dragged near a slanted neighbour snaps onto the line exactly one gutter away from that neighbour's facing edge, so the gutter stays even. A corner also keeps its straight edge level while it slides along that line.
+  - Corners also snap to one gutter's distance from other panels' corners, across and down, for lining things up by hand.
   - Hold **Alt** to switch snapping off while you drag, or turn it off with 🧲.
 - **Adding panels:** drag on an empty part of the page, use **＋ Add panel** (fills the free space at the bottom), or press **P** to draw one anywhere.
 - **Splitting panels:**
@@ -125,7 +127,7 @@ Images are copied in when you add them, so moving or deleting the originals neve
   - With a panel selected, the 2/3 row and column buttons split it evenly.
 - **Layouts:** presets for the common pages (splash, tiers, grids, 2·1·2, big top, slanted tiers…). **★ Save this layout** keeps your own, and saved layouts are available in every comic. Applying a layout keeps the notes and art by panel number.
 - **Guides:** set a number of columns and rows (in the planner, or in the comic settings). They divide the area inside the margin into even cells spaced by the gutter, show as faint cyan cells, and panel edges snap to them. ▦ shows or hides them.
-- **Script out:** *⧉ Copy* puts the page's planning texts on the clipboard as Markdown, *⤓ .md* saves them as a file, and *🖼 Page + script* saves one image with the page preview (panels numbered, shot codes shown) next to its script. **📝 Script** on the comic's page list shows the whole comic's script for copying or saving.
+- **Script out:** *⧉ Copy* puts the page's planning texts on the clipboard as Markdown, *⤓ .md* saves them as a file, and *🖼 Page + script* saves one image with the page preview (panels numbered, shot types shown) next to its script. **📝 Script** on the comic's page list shows the whole comic's script for copying or saving.
 - **⇅ Renumber** orders panels top to bottom, left to right (or right to left for manga, set in the comic settings). ▲▼ change the order by hand.
 
 ### Spacing
@@ -145,12 +147,13 @@ There is no print bleed, since this is for digital comics.
 - On the left, **Layers** lists every panel with its images and bubbles, as a tree. Click a row to select it, and drag rows to restack them. **Images** is the image library:
   - Add images with **＋ Add**, by dropping files from your file manager, or by pasting.
   - Drag an image onto a panel, or select a panel and click the image.
+  - **＋ Image** on a selected panel (or a double-click on an empty one) opens the **image picker**: a big pop-up with AI Atelier and this comic's images, a slider for the thumbnail size and **From files…**. Clicking an image puts it into the panel. On phones it fills the screen.
   - Dropping several files onto a panel fills the next empty panels too.
   - The badge shows how often an image is used.
 - **🗂️ Atelier** (desktop app, while [AI Atelier](https://github.com/MithralDream22/ai-atelier) runs) looks up images in your AI Atelier library:
   - Pick an AI Atelier **project** and the **statuses** you want (Final · pre-upscale and Final · upscaled to start with), plus ★ favourites only and a prompt search if you like.
   - Click an image to put it into the selected panel, or drag it onto any panel. It's copied into the comic, so the comic keeps working without AI Atelier.
-  - **⇢ Fill empty panels** puts the next unused images of the list into this page's empty panels, in order.
+  - **⤢** opens the same list in the big image picker.
   - ✓ marks images this comic already uses. The filter is saved with the comic, so each comic stays linked to its AI Atelier project.
   - On Android this tab will appear once AI Atelier for Android exists.
 - Each panel is a **stencil**: images can be moved, scaled from the corners, rotated with the round knob (Shift: 15° steps; it settles on 0°/90°) and flipped (F), and they only ever show inside their own panel. While an image is selected, the part hidden by the stencil shows faintly so you can place it with care.

@@ -7,6 +7,29 @@ import { bounds, centroid, contains } from './geom.js';
 import { makeCanvas, toast } from './util.js';
 
 const shotName = (code) => SHOTS.find(([c]) => c === code)?.[1] || '';
+
+/**
+ * Draw a panel's shot type in a pill next to its number circle (centre `at`, radius r, panel bounds b).
+ * The full name is used when it fits at a readable size (no smaller than minFs): first to the right of
+ * the number, then centred under it. Only when neither fits does it fall back to the short code.
+ */
+export function drawShotPill(ctx, code, at, r, fs, b, minFs, pad, fill = 'rgba(255,255,255,.92)') {
+  const full = shotName(code) || code;
+  const font = (f) => `800 ${f}px system-ui, sans-serif`;
+  const widthAt = (t, f) => { ctx.font = font(f); return ctx.measureText(t).width + f * 0.8; };
+  const fit = (t, maxW) => { const w = widthAt(t, fs); if (w <= maxW) return fs; const f = fs * (maxW / w); return f >= minFs ? f : 0; };
+  const rightX = at.x + r + pad, rightW = b.x1 - rightX - pad;
+  const belowW = 2 * Math.min(at.x - b.x, b.x1 - at.x) - 2 * pad;
+  let text = full, f = fit(full, rightW), place = 'right';
+  if (!f) { f = fit(full, belowW); place = 'below'; }
+  if (!f) { text = code; f = fs; place = 'right'; }
+  const w = widthAt(text, f), hh = f * 1.4;
+  const x = place === 'right' ? rightX : at.x - w / 2;
+  const y = place === 'right' ? at.y - hh / 2 : at.y + r + pad;
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, hh, hh / 2) : ctx.rect(x, y, w, hh); ctx.fill();
+  ctx.fillStyle = 'rgba(40,30,90,.95)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + f * 0.4, y + hh / 2 + f * 0.05);
+  return text;
+}
 const statusName = (id) => STATUSES.find(([s]) => s === id)?.[1] || id;
 /** Dialogue lines → [{who, text}] ("NAME: line"; anything else is the line itself). */
 export function dialogueLines(pn) {
@@ -64,10 +87,8 @@ export function drawPanelNumbers(ctx, page, pageW, corner = true) {
     ctx.fillStyle = '#fff'; ctx.font = `800 ${r * 1.1}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), at.x, at.y + r * 0.05);
     if (pn.shot) {
-      const fs = r * 0.62; ctx.font = `800 ${fs}px system-ui, sans-serif`;
-      const tw = ctx.measureText(pn.shot).width, px = at.x + r + r * 0.15, py = at.y - fs * 0.7;
-      ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px, py, tw + fs * 0.8, fs * 1.4, fs * 0.7) : ctx.rect(px, py, tw + fs * 0.8, fs * 1.4); ctx.fill();
-      ctx.fillStyle = 'rgba(40,30,90,.95)'; ctx.textAlign = 'left'; ctx.fillText(pn.shot, px + fs * 0.4, py + fs * 0.75);
+      const fs = r * 0.62;
+      drawShotPill(ctx, pn.shot, at, r, fs, b, fs * 0.7, r * 0.15, 'rgba(255,255,255,.94)');
     }
     ctx.restore();
   });

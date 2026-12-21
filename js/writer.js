@@ -70,7 +70,7 @@ export function writerView(project, pageId) {
     doc.append(h('button.w-add.page', { on: { click: () => { const pg = newPage(project); project.pages.push(pg); app.save(); build(); buildOutline(); document.getElementById('w-' + pg.id)?.scrollIntoView({ behavior: 'smooth' }); } } }, '＋ Page'));
   }
   function panelBlock(pg, pn, i) {
-    const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${c} · ${l}`])], pn.shot || '', (v) => { pn.shot = v; save(); }, 'Shot type');
+    const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, l])], pn.shot || '', (v) => { pn.shot = v; save(); }, 'Shot type');
     shot.classList.add('w-shot');
     shot.addEventListener('focus', () => focusOn(pg, pn));
     const lines = h('div.w-lines');
@@ -126,7 +126,18 @@ export function writerView(project, pageId) {
       outline.append(h('a.w-o' + (cur.page === pg && !cur.panel ? '.cur' : ''), { href: '#', on: { click: (e) => { e.preventDefault(); jump(pg, null); } } },
         h('b.grow', `Page ${pi + 1}${pg.name && pg.name !== 'Page ' + (pi + 1) ? ' · ' + pg.name : ''}`), h('span.w-o-meta', String(pg.panels.length))));
       if (cur.page === pg || panes.expandAll) pg.panels.forEach((pn, i) => outline.append(h('a.w-o.sub' + (cur.panel === pn ? '.cur' : ''), { href: '#', on: { click: (e) => { e.preventDefault(); jump(pg, pn); } } },
-        h('span.grow', `${i + 1} · ${(pn.notes || '').split('\n')[0].slice(0, 40) || '…'}`), h('span.w-o-meta', pn.shot || ''))));
+        h('span.grow', `${i + 1} · ${(pn.notes || '').split('\n')[0].slice(0, 40) || '…'}`), h('span.w-o-meta', { dataset: { code: pn.shot || '' }, title: SHOTS.find(([c]) => c === pn.shot)?.[1] || '' }, SHOTS.find(([c]) => c === pn.shot)?.[1] || ''))));
+    fitShotNames(outline);
+    });
+  }
+  /** Outline rows show the full shot name, or its short code where the name would squeeze the description. */
+  function fitShotNames(root) {
+    requestAnimationFrame(() => {
+      for (const m of root.querySelectorAll('.w-o-meta[data-code]')) {
+        if (!m.dataset.code) continue;
+        const grow = m.previousElementSibling, row = m.parentElement;
+        if (grow.scrollWidth > grow.clientWidth + 1 || row.scrollWidth > row.clientWidth + 1) m.textContent = m.dataset.code;
+      }
     });
   }
   function jump(pg, pn) {

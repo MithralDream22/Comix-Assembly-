@@ -3,11 +3,11 @@
 import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal, clamp, lsGet, lsSet, debounce } from './util.js';
 import { renderThumb } from './render.js';
 import { addPageAt } from './home.js';
-import { pageMarkdown, copyText } from './script.js';
+import { pageMarkdown, copyText, drawShotPill } from './script.js';
 import { saveText, saveSheet } from './export.js';
 import { app } from './app.js';
 import { state, setSettings } from './state.js';
-import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains } from './geom.js';
+import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains, area } from './geom.js';
 import { gutterOf, gridGuides } from './render.js';
 const STATUS_DOT = { plan: '#8FD0FF', art: '#FFD479', letter: '#FFB0D8', done: '#7FE3A2' };
 import { newPanel, STATUSES, SHOTS } from './store.js';
@@ -34,9 +34,44 @@ export function planMode(E) {
       if (pn === exclude) continue;
       const b = bounds(pn.pts);
       xs.push(b.x, b.x1, b.x - g, b.x1 + g); ys.push(b.y, b.y1, b.y - g, b.y1 + g);
-      for (const p of pn.pts) { xs.push(p.x); ys.push(p.y); }
+      // corners, and the gutter's distance from them (so corners can be lined up by hand)
+      for (const p of pn.pts) { xs.push(p.x, p.x - g, p.x + g); ys.push(p.y, p.y - g, p.y + g); }
     }
     return { xs, ys };
+  }
+  /** Every other panel's edges, pushed out by the gutter: where the facing edge of a neighbour belongs. */
+  function gutterLines(exclude) {
+    const g = gutterOf(E.s), out = [];
+    for (const pn of page.panels) {
+      if (pn === exclude) continue;
+      const n = pn.pts.length, sgn = area(pn.pts) > 0 ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const a = pn.pts[i], b = pn.pts[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+        if (L < 20) continue;
+        const nx = (dy / L) * sgn, ny = (-dx / L) * sgn; // outward normal
+        out.push({ p: { x: a.x + nx * g, y: a.y + ny * g }, d: { x: dx / L, y: dy / L }, L, slanted: Math.abs(dx) > 0.5 && Math.abs(dy) > 0.5 });
+      }
+    }
+    return out;
+  }
+  /** The nearest gutter line to p (within the snap distance, alongside its edge), and p projected onto it. */
+  function nearestGutterLine(p, lines, slantedOnly = true) {
+    let best = null, bd = thr() * 1.3;
+    for (const ln of lines) {
+      if (slantedOnly && !ln.slanted) continue;
+      const t = (p.x - ln.p.x) * ln.d.x + (p.y - ln.p.y) * ln.d.y;
+      if (t < -ln.L * 0.3 || t > ln.L * 1.3) continue;
+      const q = { x: ln.p.x + ln.d.x * t, y: ln.p.y + ln.d.y * t }, d = dist(p, q);
+      if (d < bd) { bd = d; best = { ln, q }; }
+    }
+    return best;
+  }
+  /** Where the line (p, d) crosses the line (q, e); null if parallel. */
+  function cross(p, d, q, e) {
+    const den = d.x * e.y - d.y * e.x;
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((q.x - p.x) * e.y - (q.y - p.y) * e.x) / den;
+    return { x: p.x + d.x * t, y: p.y + d.y * t };
   }
   const nearest = (v, list) => { let best = null, bd = thr(); for (const c of list) { const d = Math.abs(c - v); if (d < bd) { bd = d; best = c; } } return best; };
 
@@ -56,6 +91,25 @@ export function planMode(E) {
     pn.pts.forEach((q, j) => { if (j !== i) { xs.push(q.x); ys.push(q.y); } });
     let out = { ...p };
     E.guides = [];
+    // a slanted neighbour: put this corner on the line one gutter away from its facing edge, and keep
+    // the corner on a straight neighbouring edge or a guide line if one is close
+    const gl = nearestGutterLine(p, gutterLines(pn));
+    if (gl) {
+      const { ln } = gl;
+      let q = gl.q;
+      const axisCon = cons.find((c) => c.axis);
+      const sx = nearest(q.x, xs), sy = nearest(q.y, ys);
+      const along = Math.abs(ln.d.x) > Math.abs(ln.d.y); // the gutter line runs mostly sideways
+      if (axisCon) q = cross(ln.p, ln.d, axisCon.q, axisCon.dir) || q;
+      else if (!along && sy != null) { q = cross(ln.p, ln.d, { x: 0, y: sy }, { x: 1, y: 0 }) || q; E.guides.push({ y: sy }); }
+      else if (along && sx != null) { q = cross(ln.p, ln.d, { x: sx, y: 0 }, { x: 0, y: 1 }) || q; E.guides.push({ x: sx }); }
+      if (dist(q, p) < thr() * 4) {
+        E.guides.push({ a: { x: ln.p.x - ln.d.x * ln.L * 0.1, y: ln.p.y - ln.d.y * ln.L * 0.1 }, b: { x: ln.p.x + ln.d.x * ln.L * 1.1, y: ln.p.y + ln.d.y * ln.L * 1.1 } });
+        if (axisCon) E.guides.push({ a: axisCon.q, b: q });
+        return q;
+      }
+      E.guides = [];
+    }
     if (cons.length >= 2) {
       const [c1, c2] = cons, den = c1.dir.x * c2.dir.y - c1.dir.y * c2.dir.x;
       if (Math.abs(den) > 1e-6) {
@@ -73,6 +127,28 @@ export function planMode(E) {
     if (sx != null) { out.x = sx; E.guides.push({ x: sx }); }
     if (sy != null) { out.y = sy; E.guides.push({ y: sy }); }
     return out;
+  }
+  /** Put edge i→j of pn on the nearest nearly parallel gutter line; its ends slide along their other edges. */
+  function snapSlantedEdge(pn, i, j, start) {
+    const n = pn.pts.length, a = pn.pts[i], b = pn.pts[j], L = dist(a, b);
+    if (L < 20) return;
+    const dir = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let best = null, bd = thr() * 1.5;
+    for (const ln of gutterLines(pn)) {
+      if (Math.abs(dir.x * ln.d.y - dir.y * ln.d.x) > Math.sin(8 * DEG)) continue; // not parallel enough
+      const t = (mid.x - ln.p.x) * ln.d.x + (mid.y - ln.p.y) * ln.d.y;
+      if (t < -ln.L * 0.2 || t > ln.L * 1.2) continue;
+      const d = Math.abs((mid.x - ln.p.x) * ln.d.y - (mid.y - ln.p.y) * ln.d.x);
+      if (d < bd) { bd = d; best = ln; }
+    }
+    if (!best) return;
+    const pi = start[(i - 1 + n) % n], pj = start[(j + 1) % n];
+    const ea = { x: start[i].x - pi.x, y: start[i].y - pi.y }, eb = { x: start[j].x - pj.x, y: start[j].y - pj.y }; // the neighbouring edges keep their angle
+    const qa = Math.hypot(ea.x, ea.y) > 1 ? cross(pi, ea, best.p, best.d) : null;
+    const qb = Math.hypot(eb.x, eb.y) > 1 ? cross(pj, eb, best.p, best.d) : null;
+    if (!qa || !qb || dist(qa, a) > L || dist(qb, b) > L) return;
+    pn.pts[i] = qa; pn.pts[j] = qb;
+    E.guides.push({ a: { x: best.p.x - best.d.x * best.L * 0.1, y: best.p.y - best.d.y * best.L * 0.1 }, b: { x: best.p.x + best.d.x * best.L * 1.1, y: best.p.y + best.d.y * best.L * 1.1 } });
   }
   function snapPoint(p, exclude = null) {
     if (!snapOn()) return p;
@@ -222,6 +298,8 @@ export function planMode(E) {
       if (!E.keys.alt && vertical) { dy = 0; if (snapOn()) { const sx = nearest(a.x + dx, guideLines(d.pn).xs); if (sx != null) { dx = sx - a.x; E.guides.push({ x: sx }); } } }
       else if (!E.keys.alt && horizontal) { dx = 0; if (snapOn()) { const sy = nearest(a.y + dy, guideLines(d.pn).ys); if (sy != null) { dy = sy - a.y; E.guides.push({ y: sy }); } } }
       d.pn.pts = d.start.map((q, k) => (k === i || k === j ? { x: q.x + dx, y: q.y + dy } : { ...q }));
+      // a slanted edge lies down along a neighbour's facing edge, one gutter away, if it is nearly parallel
+      if (snapOn() && !vertical && !horizontal) snapSlantedEdge(d.pn, i, j, d.start);
     } else if (d.kind === 'move') {
       let dx = p.x - d.p0.x, dy = p.y - d.p0.y;
       if (E.keys.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
@@ -335,10 +413,9 @@ export function planMode(E) {
       ctx.fillStyle = '#fff'; ctx.font = `800 ${r * 1.1}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(i + 1), at.x, at.y + r * 0.05);
       if (pn.shot) {
-        const fs = r * 0.62; ctx.font = `800 ${fs}px system-ui, sans-serif`;
-        const tw = ctx.measureText(pn.shot).width, px = at.x + r + 4 / z, py = at.y - fs * 0.7;
-        ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px, py, tw + fs * 0.8, fs * 1.4, fs * 0.7) : ctx.rect(px, py, tw + fs * 0.8, fs * 1.4); ctx.fill();
-        ctx.fillStyle = 'rgba(40,30,90,.95)'; ctx.textAlign = 'left'; ctx.fillText(pn.shot, px + fs * 0.4, py + fs * 0.75);
+        // full name when it fits the panel at a readable size (11 px on screen), else the short code
+        const fs = r * 0.62;
+        drawShotPill(ctx, pn.shot, at, r, fs, b, 11 / z, 6 / z);
       }
       ctx.restore();
     });
@@ -461,7 +538,7 @@ export function planMode(E) {
     const selPn = E.panel(E.sel?.panel);
     page.panels.forEach((pn, i) => {
       const focusMe = () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); rebuildFloat(); } };
-      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${l} (${c})`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); rebuildFloat(); }, 'Shot type');
+      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, l])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); rebuildFloat(); }, 'Shot type');
       shot.classList.add('shot-select'); shot.addEventListener('focus', focusMe);
       const cntText = (k) => (k ? `${k} line${k > 1 ? 's' : ''}` : 'no lines');
       const cnt = h('span.small.muted', { style: { whiteSpace: 'nowrap' } }, cntText(dialogueCount(pn)));
@@ -493,7 +570,7 @@ export function planMode(E) {
     const pn = E.panel(E.sel?.panel);
     if (!pn) return false;
     const i = page.panels.indexOf(pn);
-    const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, `${c} · ${l}`])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); E.refreshSide(); }, 'Shot type');
+    const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, l])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); E.refreshSide(); }, 'Shot type');
     shot.classList.add('float-select');
     const ib = (label, title, fn, danger = false) => h('button.fb' + (danger ? '.danger' : ''), { title, 'aria-label': title, on: { click: fn } }, label);
     el.append(...[h('span.fb-title', `Panel ${i + 1}`), shot, h('span.fb-sep'),

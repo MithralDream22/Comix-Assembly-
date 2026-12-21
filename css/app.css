@@ -118,8 +118,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .toolcol .icon-btn { width: 40px; height: 40px; font-size: 18px; }
 .library { width: 200px; background: var(--sheet-a); border-right: 1px solid var(--line); display: flex; flex-direction: column; backdrop-filter: blur(12px); }
 .library .lib-head { padding: 8px 10px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
-.library .lib-body { flex: 1; overflow: auto; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; scrollbar-width: thin; }
-.library .lib-item { position: relative; aspect-ratio: 1; background: rgba(0,0,0,.2); border-radius: 6px; overflow: hidden; cursor: grab; border: 2px solid transparent; }
+.library .lib-body { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 6px; align-content: start; scrollbar-width: thin; }
+.library .lib-item, .picker .lib-item { position: relative; aspect-ratio: 1; flex-shrink: 0; background: rgba(0,0,0,.2); border-radius: 6px; overflow: hidden; cursor: grab; border: 2px solid transparent; }
 .library .lib-item:hover { border-color: var(--accent); }
 .library .lib-item img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .library .lib-item .used { position: absolute; right: 3px; bottom: 3px; font-size: 10px; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 0 5px; font-weight: 700; }
@@ -340,3 +340,38 @@ details > summary { list-style-position: inside; }
 .library .at-item .at-fav { position: absolute; left: 4px; top: 2px; color: #fbbf24; font-size: 12px; text-shadow: 0 0 3px #000; }
 .library .at-foot { padding: 6px 10px; display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .library .at-off { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 4px 0; }
+
+/* ---------------------------------------------------------------- image picker (pop-up) */
+.modal.picker { width: min(1180px, 100%); height: min(90vh, 900px); max-height: none; }
+.picker .pk-top { display: flex; align-items: center; gap: 10px; padding-right: 10px; }
+.picker .pk-size { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.picker .pk-size input { width: 120px; }
+.picker .side-tabs { padding: 0 12px; }
+.picker .pk-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.picker .at-head { padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); }
+.picker .at-head .at-q { width: 100%; }
+.picker .at-foot { padding: 6px 16px; display: flex; align-items: center; gap: 6px; }
+.picker .lib-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb, 180px), 1fr)); grid-auto-rows: max-content; gap: 10px; align-content: start; }
+.picker .lib-item { background: rgba(0,0,0,.35); border-radius: 8px; overflow: hidden; cursor: pointer; border: 2px solid transparent; }
+.picker .lib-item:hover { border-color: var(--accent); }
+.picker .lib-item img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.picker .lib-item .used { position: absolute; right: 4px; bottom: 4px; font-size: 11px; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 0 6px; font-weight: 700; }
+.picker .at-item { border-bottom: 3px solid var(--st); }
+.picker .at-item .at-fav { position: absolute; left: 5px; top: 3px; color: #fbbf24; font-size: 14px; text-shadow: 0 0 3px #000; }
+.library .at-head .row select { flex: 1; min-width: 0; }
+@media (max-width: 900px), (max-height: 560px) {
+  .modal-back:has(.picker) { padding: 0; }
+  .modal.picker { width: 100%; height: 100%; border-radius: 0; }
+  .picker .pk-size input { width: 80px; }
+}
+@media (max-height: 560px) {
+  .picker .modal-title { padding: 8px 16px 2px; font-size: 14px; }
+  .picker .at-head { flex-direction: row; flex-wrap: wrap; padding: 6px 12px; }
+  .picker .at-head > select { flex: 1 1 140px; width: auto; }
+  .picker .at-head .at-q { flex: 1 1 140px; width: auto; order: 1; }
+  .picker .at-chips { order: 2; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .picker .at-chip { flex-shrink: 0; }
+  .picker .lib-body { padding: 8px 12px; }
+  .picker .modal-btns { padding: 6px 12px 8px; }
+  .picker .modal-btns .small.muted { display: none; }
+}
