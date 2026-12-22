@@ -5,6 +5,7 @@ import { h, toast, select as selectEl, lsGet, lsSet } from './util.js';
 import { app } from './app.js';
 import { addAsset, assetBlob } from './store.js';
 import * as atelier from './atelier.js';
+import { platform } from './platform.js';
 
 const assetUrls = new Map();
 /** Blob URL of one of the comic's images (cached for the session). */
@@ -78,7 +79,7 @@ export function atelierBrowser(project, { onPick, isOn = null, draggable = false
     body.replaceChildren(); foot.replaceChildren();
     info = await atelier.info();
     if (!info) {
-      head.replaceChildren(h('div.at-off', h('b', 'AI Atelier isn’t running.'), h('div.small.muted', 'Start AI Atelier to pick images by project and status here. Images you already put into this comic stay in its Images tab.'), h('button.btn.small', { on: { click: build } }, '↻ Try again')));
+      head.replaceChildren(h('div.at-off', h('b', platform === 'android' ? 'AI Atelier isn’t available.' : 'AI Atelier isn’t running.'), h('div.small.muted', (platform === 'android' ? 'Install AI Atelier for Android and give it access to your images to pick them by project and status here.' : 'Start AI Atelier to pick images by project and status here.') + ' Images you already put into this comic stay in its Images tab.'), h('button.btn.small', { on: { click: build } }, '↻ Try again')));
       return;
     }
     const projects = info.projects.filter((p) => !p.archived || p.uuid === af.project);

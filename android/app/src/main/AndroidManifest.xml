@@ -40,4 +40,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- AI Atelier for Android: its link provider (Android 11+ hides other apps otherwise) -->
+    <queries>
+        <package android:name="io.github.mithraldream22.aiatelier" />
+    </queries>
 </manifest>

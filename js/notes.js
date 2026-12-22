@@ -9,6 +9,7 @@
 import { h, toast, confirm, select as selectEl, lsGet, lsSet, uid } from './util.js';
 import { app } from './app.js';
 import * as atelier from './atelier.js';
+import { platform } from './platform.js';
 import { renderMarkdown, toggleTask } from './markdown.js';
 import { openImagePicker, importAtelier, assetUrl, atelierFilter } from './picker.js';
 
@@ -89,9 +90,9 @@ export function notesView(project, focusId = null) {
         }, 'The AI Atelier project whose notes this comic shares'));
     } else {
       rows.push(h('div.small.muted.n-hint', {
-        off: 'AI Atelier isn’t running. Start it to see and edit the linked project’s notes.',
+        off: platform === 'android' ? 'AI Atelier isn’t available. Install AI Atelier for Android (1.6 or newer) to share notes.' : 'AI Atelier isn’t running. Start it to see and edit the linked project’s notes.',
         old: 'Shared notes need AI Atelier 1.5 or newer.',
-        unsupported: 'Shared notes work in the desktop app while AI Atelier runs.',
+        unsupported: 'Shared notes work in the desktop and Android apps, with AI Atelier on the same device.',
       }[at.state] || ''), at.state === 'off' ? h('button.btn.small', { on: { click: async () => { await loadAtelier(); drawList(); } } }, '↻ Try again') : null);
     }
     listEl.replaceChildren(...rows);

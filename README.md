@@ -86,7 +86,7 @@ Images are copied in when you add them, so moving or deleting the originals neve
 **📝 Notes** (on the comic's page list, and in the top bar while editing) holds notes in Markdown: headings, **bold**, lists, checklists you can tick in the preview, quotes, links and images. Write, Split and Read switch between the text, both side by side, and the finished look.
 
 - **This comic:** notes kept inside the comic. They travel with its `.comix` project file.
-- **AI Atelier · <project>:** the notes of the AI Atelier project this comic is linked to (the project picked in its Atelier filter, or chosen right in the notes list). They live in AI Atelier, so both apps show and edit the same notes. Changes made in AI Atelier show up within a few seconds; if both apps changed a note at once, you choose which version to keep. This needs AI Atelier 1.5 or newer, running on the same computer.
+- **AI Atelier · <project>:** the notes of the AI Atelier project this comic is linked to (the project picked in its Atelier filter, or chosen right in the notes list). They live in AI Atelier, so both apps show and edit the same notes. Changes made in AI Atelier show up within a few seconds; if both apps changed a note at once, you choose which version to keep. This needs AI Atelier on the same device: 1.5 or newer running on the desktop, or AI Atelier for Android 1.6 or newer.
 - **🖼 Images** opens the image picker, with AI Atelier's images and this comic's own. Pick as many as you like, then Insert. In a comic note an AI Atelier image is copied into the comic first. A shared note can only show images that are in AI Atelier.
 
 ## Moving comics between devices: project files
@@ -158,12 +158,12 @@ There is no print bleed, since this is for digital comics.
   - **＋ Image** on a selected panel (or a double-click on an empty one) opens the **image picker**: a big pop-up with AI Atelier and this comic's images, a slider for the thumbnail size and **From files…**. Clicking an image puts it into the panel. On phones it fills the screen.
   - Dropping several files onto a panel fills the next empty panels too.
   - The badge shows how often an image is used.
-- **🗂️ Atelier** (desktop app, while [AI Atelier](https://github.com/MithralDream22/ai-atelier) runs) looks up images in your AI Atelier library:
+- **🗂️ Atelier** (desktop app while [AI Atelier](https://github.com/MithralDream22/ai-atelier) runs, or the Android app with AI Atelier for Android 1.6+ installed) looks up images in your AI Atelier library:
   - Pick an AI Atelier **project** and the **statuses** you want (Final · pre-upscale and Final · upscaled to start with), plus ★ favourites only and a prompt search if you like.
   - Click an image to put it into the selected panel, or drag it onto any panel. It's copied into the comic, so the comic keeps working without AI Atelier.
   - **⤢** opens the same list in the big image picker.
   - ✓ marks images this comic already uses. The filter is saved with the comic, so each comic stays linked to its AI Atelier project.
-  - On Android this tab will appear once AI Atelier for Android exists.
+  - On Android, Comix Assembly reaches AI Atelier for Android through its link provider; AI Atelier needs to have been given access to your images first.
 - Each panel is a **stencil**: images can be moved, scaled from the corners, rotated with the round knob (Shift: 15° steps; it settles on 0°/90°) and flipped (F), and they only ever show inside their own panel. While an image is selected, the part hidden by the stencil shows faintly so you can place it with care.
 - Several images can share a panel. Order them in the side panel.
 - **Fill panel**, **Fit** and **1:1** reset the placement. Images can also be moved to another panel.

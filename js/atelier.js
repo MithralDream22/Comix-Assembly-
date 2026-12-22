@@ -1,8 +1,8 @@
 // AI Atelier as an image source: look images up by project and status, then put them into panels.
 //
 //  * Desktop app: through the desktop shell, which reads AI Atelier's link.json (port + token).
-//  * Android: prepared for a native "AtelierLink" plugin (AI Atelier's content provider on the same
-//    device). Until AI Atelier for Android and that plugin exist, the source reports "not available".
+//  * Android: the native "AtelierLink" plugin (android/…/AtelierLinkPlugin.java), which talks to AI
+//    Atelier for Android's content provider on the same device (AI Atelier 1.6+).
 //  * Browser: not available (a web page can't read link.json).
 // The contract is described in AI Atelier's docs/LINK.md.
 
