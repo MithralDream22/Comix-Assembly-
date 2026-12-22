@@ -81,6 +81,14 @@ Images are copied in when you add them, so moving or deleting the originals neve
 
 ---
 
+## Notes
+
+**📝 Notes** (on the comic's page list, and in the top bar while editing) holds notes in Markdown: headings, **bold**, lists, checklists you can tick in the preview, quotes, links and images. Write, Split and Read switch between the text, both side by side, and the finished look.
+
+- **This comic:** notes kept inside the comic. They travel with its `.comix` project file.
+- **AI Atelier · <project>:** the notes of the AI Atelier project this comic is linked to (the project picked in its Atelier filter, or chosen right in the notes list). They live in AI Atelier, so both apps show and edit the same notes. Changes made in AI Atelier show up within a few seconds; if both apps changed a note at once, you choose which version to keep. This needs AI Atelier 1.5 or newer, running on the same computer.
+- **🖼 Images** opens the image picker, with AI Atelier's images and this comic's own. Pick as many as you like, then Insert. In a comic note an AI Atelier image is copied into the comic first. A shared note can only show images that are in AI Atelier.
+
 ## Moving comics between devices: project files
 
 **⇪** on a comic (in the list, or **⇪ Project file** in its overview) saves the whole comic as one `.comix` file: pages, panels, script, bubbles and every image. **⇩ Open project file** on the home screen brings it in on another device. You can also drop a `.comix` file onto the home screen on the desktop. If that comic is already on the device, you choose whether to replace it or keep both. A `.comix` file is an ordinary zip (`project.json` plus `images/`), so nothing is locked away.
@@ -234,6 +242,9 @@ android/        the Android app (Capacitor); scripts/build-web.mjs copies the ap
 js/home.js      comics and pages views, layout picker, settings dialogs
 js/editor.js    page editor: canvas, zoom/pan, undo, keyboard
 js/plan.js      Plan mode: panel editing, snapping, cuts, layouts, panel notes
+js/notes.js     Notes: comic notes and the linked AI Atelier project's shared notes
+js/markdown.js  Small, safe Markdown renderer for notes
+js/picker.js    AI Atelier browser and the image picker pop-up
 js/assemble.js  Assemble mode: image library, AI Atelier tab, stencilled images, speech bubbles
 js/atelier.js   AI Atelier as an image source (desktop link; prepared for an Android plugin)
 js/bubbles.js   bubble geometry, tails, trails/merges, drawing

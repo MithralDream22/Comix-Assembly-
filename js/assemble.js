@@ -4,13 +4,14 @@
 import { h, seg, slider, switchEl, colorField, select as selectEl, toast, uid, clone, clamp } from './util.js';
 import { app } from './app.js';
 import { bounds, centroid, tracePath, contains, dist, rotate } from './geom.js';
-import { addAsset, removeAsset, imageOf, assetBlob, isDesktop, STATUSES, SHOTS } from './store.js';
+import { addAsset, removeAsset, imageOf, isDesktop, STATUSES, SHOTS } from './store.js';
 import { drawImg, groupPanel } from './render.js';
 import { SHAPES, FONTS, MAX_BENDS, newBubble, newGroup, newLink, body, fontOf, tailTip, tailAnchor, anchorFromPoint, hitBubble, hitLink, hitTailTip, coreCorners, groupBounds, linkGeometry, pointToUv, bendInsertPoint } from './bubbles.js';
 import { lsGet, lsSet } from './util.js';
 import { icon } from './plan.js';
 import { state } from './state.js';
 import * as atelier from './atelier.js';
+import { atelierBrowser, openImagePicker, importAtelier, assetUrl, assetUsage, pickFailed } from './picker.js';
 
 export function assembleMode(E) {
   const page = E.page, project = E.project;
@@ -75,14 +76,8 @@ export function assembleMode(E) {
   // ------------------------------------------------------------------ library (left column)
   const libBody = h('div.lib-body');
   const library = h('div.lib-wrap', h('div.lib-head', h('span.small.muted.grow', 'Drag onto a panel, or select a panel and click'), h('button.btn.small', { title: 'Add images to this comic', on: { click: pickImages } }, '＋ Add')), libBody);
-  const urls = new Map();
-  function thumbUrl(id) {
-    if (urls.has(id)) return urls.get(id);
-    const pr = assetBlob(project, id).then((b) => (b ? URL.createObjectURL(b) : ''));
-    urls.set(id, pr);
-    return pr;
-  }
-  function usage() { const n = {}; for (const pg of project.pages) for (const pn of pg.panels) for (const im of pn.imgs) n[im.asset] = (n[im.asset] || 0) + 1; return n; }
+  const thumbUrl = (id) => assetUrl(project, id);
+  const usage = () => assetUsage(project);
   function buildLibrary() {
     const used = usage();
     const items = Object.values(project.assets).sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -136,88 +131,20 @@ export function assembleMode(E) {
   // ------------------------------------------------------------------ AI Atelier
   // Look images up in AI Atelier by project and status, then click / drag them into panels.
   // The filter is saved with the comic, so a comic stays linked to its Atelier project.
-  const af = Object.assign({ project: '', status: ['pre', 'upscaled'], fav: false, q: '' }, project.settings.atelier || {});
-  const saveAf = () => { project.settings.atelier = { ...af }; app.save(); };
-  const usedPaths = () => { const u = usage(), out = new Set(); for (const a of Object.values(project.assets)) if (a.src?.path && u[a.id]) out.add(a.src.path); return out; };
-
-  /** The asset for an Atelier image: reused if this comic already has it, else copied in. */
-  async function importAtelier(img) {
-    const have = Object.values(project.assets).find((a) => a.src?.path === img.path);
-    if (have) return have;
-    const rec = await addAsset(project, img.name, await atelier.fileBlob(img.id));
-    rec.src = { app: 'AI Atelier', path: img.path };
-    app.save();
-    return rec;
-  }
   async function placeAtelier(img, pn, at = null) {
     if (!pn) { toast('Select a panel first, or drag the image onto one'); return false; }
     let a;
-    try { a = await importAtelier(img); } catch (e) { toast(e.message); return false; }
+    try { a = await importAtelier(project, img); } catch (e) { return pickFailed(e); }
+    return placeAsset(a, pn, at);
+  }
+  function placeAsset(a, pn, at = null) {
     E.commit();
     const im = putImage(a.id, pn, at);
     E.sel = { panel: pn.id, img: im.id };
-    E.changed(); E.refreshSide(); sideAt.redraw(); buildLeftCount();
+    E.changed(); E.refreshSide(); sideAt.redraw(); buildLibrary(); buildLeftCount();
     return true;
   }
-
-  /**
-   * An AI Atelier browser: filter row, image grid and footer. Used in the left column and, bigger,
-   * in the image picker. onPick(img) runs on click; draggable lets images be dragged onto panels.
-   */
-  function atelierBrowser({ onPick, draggable = false, extraHead = null }) {
-    const head = h('div.at-head'), body = h('div.lib-body.at-body'), foot = h('div.at-foot');
-    let info = null, list = [], total = 0, seq = 0, qTimer = 0;
-    function redraw() {
-      const used = usedPaths();
-      body.replaceChildren(...list.map((img) => {
-        const el = h('img', { alt: img.name, loading: 'lazy' });
-        atelier.thumbUrl(img.id).then((u) => { el.src = u; });
-        const st = atelier.STATUSES.find((x) => x.key === img.status);
-        return h('div.lib-item.at-item', {
-          title: `${img.name}\n${img.width} × ${img.height} · ${st?.label || ''}${img.fav ? ' · ★' : ''}`, draggable,
-          style: { '--st': st?.color || 'transparent', '--ar': img.width && img.height ? `${img.width} / ${img.height}` : '1' },
-          on: {
-            dragstart: (e) => { e.dataTransfer.setData('text/x-atelier-image', JSON.stringify(img)); e.dataTransfer.effectAllowed = 'copy'; },
-            click: () => onPick(img),
-          },
-        }, el, img.fav ? h('span.at-fav', '★') : null, used.has(img.path) ? h('span.used', { title: 'Already used in this comic' }, '✓') : null);
-      }));
-      if (!list.length) body.append(h('div.small.muted', { style: { gridColumn: '1/-1', padding: '8px 2px' } }, info ? 'No images match this filter.' : ''));
-    }
-    async function load(more = false) {
-      const my = ++seq;
-      const r = await atelier.images({ project: af.project, status: af.status, fav: af.fav, q: af.q, offset: more ? list.length : 0, limit: 120 });
-      if (my !== seq) return;
-      if (!r) { list = []; total = 0; } else { list = more ? list.concat(r.images) : r.images; total = r.total; }
-      redraw();
-      foot.replaceChildren(...[
-        h('span.small.muted.grow', r ? `${list.length} of ${total}` : ''),
-        list.length < total ? h('button.btn.small', { on: { click: () => load(true) } }, 'More') : null].filter(Boolean));
-    }
-    async function build() {
-      head.replaceChildren(h('div.small.muted', 'Connecting to AI Atelier…'));
-      body.replaceChildren(); foot.replaceChildren();
-      info = await atelier.info();
-      if (!info) {
-        head.replaceChildren(h('div.at-off', h('b', 'AI Atelier isn’t running.'), h('div.small.muted', 'Start AI Atelier to pick images by project and status here. Images you already put into this comic stay in its Images tab.'), h('button.btn.small', { on: { click: build } }, '↻ Try again')));
-        return;
-      }
-      const projects = info.projects.filter((p) => !p.archived || p.uuid === af.project);
-      if (af.project && af.project !== 'none' && !projects.some((p) => p.uuid === af.project)) af.project = '';
-      const q = h('input.input.at-q', { type: 'search', placeholder: 'Search prompts…', value: af.q });
-      q.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { af.q = q.value; saveAf(); load(); }, 300); });
-      const chips = h('div.at-chips', atelier.STATUSES.map((st) => h('button.at-chip' + (af.status.includes(st.key) ? '.on' : ''), {
-        style: { '--st': st.color }, title: af.status.length ? 'Show images with this status too' : 'Only this status',
-        on: { click: (e) => { af.status = af.status.includes(st.key) ? af.status.filter((k) => k !== st.key) : [...af.status, st.key]; e.currentTarget.classList.toggle('on'); saveAf(); load(); } },
-      }, h('i'), st.label)));
-      chips.prepend(h('button.at-chip.fav' + (af.fav ? '.on' : ''), { title: 'Only favourites', on: { click: (e) => { af.fav = !af.fav; e.currentTarget.classList.toggle('on'); saveAf(); load(); } } }, '★'));
-      const proj = selectEl([['', 'All projects'], ['none', 'No project'], ...projects.map((p) => [p.uuid, `${p.name} · ${p.count}`])], af.project, (v) => { af.project = v; saveAf(); load(); }, 'The AI Atelier project this comic draws from');
-      head.replaceChildren(extraHead ? h('div.row', proj, extraHead) : proj, chips, q);
-      load();
-    }
-    return { head, body, foot, build, redraw };
-  }
-  const sideAt = atelierBrowser({
+  const sideAt = atelierBrowser(project, {
     draggable: true,
     onPick: (img) => { const pn = E.panel(E.sel?.panel); if (pn) placeAtelier(img, pn); else openPicker(null, 'atelier'); },
     extraHead: h('button.icon-btn.sm', { title: 'Open the big image picker', 'aria-label': 'Open the big image picker', on: { click: () => openPicker(E.panel(E.sel?.panel), 'atelier') } }, '⤢'),
@@ -225,55 +152,20 @@ export function assembleMode(E) {
   const atPane = h('div.lib-wrap.at-wrap', sideAt.head, sideAt.body, sideAt.foot);
   const buildAtelier = () => sideAt.build();
 
-  // ------------------------------------------------------------------ the image picker (pop-up)
-  // A big view of AI Atelier and of this comic's images, for choosing what goes into a panel.
-  // On phones it fills the screen. Picking puts the image in the panel and closes the picker.
+  // the image picker (pop-up): a big view of AI Atelier and of this comic's images, for a panel
   function openPicker(pn, which = null) {
-    let tab = which || lsGet('comix.pickerTab', atelier.supported() ? 'atelier' : 'comic');
-    if (tab === 'atelier' && !atelier.supported()) tab = 'comic';
-    let size = lsGet('comix.pickerSize', 180);
-    const close = () => { back.remove(); removeEventListener('keydown', key, true); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     const target = () => pn || E.panel(E.sel?.panel);
-    const done = async (fn) => { const t = target(); if (!t) { toast('Select a panel first'); return; } if (await fn(t)) close(); };
-    const at = atelierBrowser({ onPick: (img) => done((t) => placeAtelier(img, t)) });
-    const comicBody = h('div.lib-body.pk-comic');
-    function drawComic() {
-      const used = usage();
-      const items = Object.values(project.assets).sort((a, b) => (b.added || 0) - (a.added || 0));
-      comicBody.replaceChildren(...items.map((a) => {
-        const img = h('img', { alt: a.name, loading: 'lazy' });
-        thumbUrl(a.id).then((u) => { img.src = u; });
-        return h('div.lib-item', { title: `${a.name}\n${a.w} × ${a.h}`, style: { '--ar': `${a.w} / ${a.h}` },
-          on: { click: () => done((t) => { E.commit(); const im = putImage(a.id, t); E.sel = { panel: t.id, img: im.id }; E.changed(); E.refreshSide(); buildLibrary(); return true; }) } },
-        img, used[a.id] ? h('span.used', { title: `Used ${used[a.id]}× in this comic` }, used[a.id]) : null);
-      }));
-      if (!items.length) comicBody.append(h('div.small.muted', { style: { gridColumn: '1/-1', padding: '8px 2px' } }, 'This comic has no images yet.'));
-    }
-    const atWrap = h('div.pk-pane', at.head, at.body, at.foot), comicWrap = h('div.pk-pane', comicBody);
-    const tabs = h('div.side-tabs');
-    function show() {
-      lsSet('comix.pickerTab', tab);
-      tabs.replaceChildren(...[
-        atelier.supported() ? h('button.side-tab' + (tab === 'atelier' ? '.on' : ''), { on: { click: () => { tab = 'atelier'; show(); } } }, '🗂️ AI Atelier') : null,
-        h('button.side-tab' + (tab === 'comic' ? '.on' : ''), { on: { click: () => { tab = 'comic'; show(); } } }, `This comic · ${Object.keys(project.assets).length}`)].filter(Boolean));
-      atWrap.classList.toggle('hidden', tab !== 'atelier'); comicWrap.classList.toggle('hidden', tab !== 'comic');
-      if (tab === 'atelier' && !at.body.childElementCount) at.build(); else if (tab === 'comic') drawComic();
-    }
-    const sizeIn = h('input', { type: 'range', min: 100, max: 360, step: 10, value: size, title: 'Thumbnail size', 'aria-label': 'Thumbnail size' });
-    const box = h('div.modal.picker', { style: { '--thumb': size + 'px' } },
-      h('div.pk-top', h('div.modal-title.grow', pn ? `Image for panel ${page.panels.indexOf(pn) + 1}` : 'Images'),
-        h('label.pk-size', h('span', '▫'), sizeIn, h('span', '◻')),
-        h('button.icon-btn', { title: 'Close (Esc)', 'aria-label': 'Close', on: { click: close } }, '✕')),
-      tabs, atWrap, comicWrap,
-      h('div.modal-btns', h('span.small.muted.grow', 'Click an image to put it in the panel.'),
-        h('button.btn', { on: { click: async () => { const t = target(); close(); if (t) E.sel = { panel: t.id }; await pickImages(); } } }, '📁 From files…'),
-        h('button.btn', { on: { click: close } }, 'Cancel')));
-    sizeIn.addEventListener('input', () => { size = Number(sizeIn.value); box.style.setProperty('--thumb', size + 'px'); lsSet('comix.pickerSize', size); });
-    const back = h('div.modal-back', { on: { pointerdown: (e) => { if (e.target === back) close(); } } }, box);
-    document.body.append(back);
-    addEventListener('keydown', key, true);
-    show();
+    openImagePicker(project, {
+      which,
+      title: pn ? `Image for panel ${page.panels.indexOf(pn) + 1}` : 'Images',
+      hint: 'Click an image to put it in the panel.',
+      onPick: async (p) => {
+        const t = target();
+        if (!t) { toast('Select a panel first'); return false; }
+        return p.kind === 'atelier' ? placeAtelier(p.img, t) : placeAsset(p.asset, t);
+      },
+      onFiles: async () => { const t = target(); if (t) E.sel = { panel: t.id }; await pickImages(); },
+    });
   }
 
   // ------------------------------------------------------------------ bubbles
@@ -965,8 +857,6 @@ export function assembleMode(E) {
       E.left.replaceChildren();
       st.removeEventListener('dragover', onDragOver); st.removeEventListener('drop', onDrop); st.removeEventListener('dragleave', onDragLeave);
       removeEventListener('paste', onPaste);
-      for (const pr of urls.values()) pr.then((u) => u && URL.revokeObjectURL(u));
-      urls.clear();
     },
     toolChanged() { E.setHint(E.tool === 'bubble' ? 'Click where the bubble should go, then type. Esc or Ctrl+Enter finishes.' : ''); },
     viewChanged() { if (editor) editor.place(); },

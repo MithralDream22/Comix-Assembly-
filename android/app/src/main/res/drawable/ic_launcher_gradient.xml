@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon background: the same blue gradient as icons/icon.svg -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="linear" android:angle="300"
+        android:startColor="#0B2257" android:centerColor="#1A4FA6" android:endColor="#2A92D8"/>
+</shape>

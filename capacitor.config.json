@@ -3,7 +3,7 @@
   "appName": "Comix Assembly",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#1B2A5E",
+    "backgroundColor": "#0B2257",
     "allowMixedContent": false
   }
 }

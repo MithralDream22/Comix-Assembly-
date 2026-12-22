@@ -73,3 +73,33 @@ export async function fileBlob(id) {
   if (!r?.data) throw new Error(r?.running === false ? 'AI Atelier isn’t running' : 'AI Atelier couldn’t read the file');
   return new Blob([r.data], { type: r.type || 'image/png' });
 }
+
+// ------------------------------------------------------------------ shared notes (AI Atelier 1.5+)
+// A comic's linked AI Atelier project keeps its notes in AI Atelier; Comix Assembly reads and writes
+// them live. Every call answers {ok, status, ...} so the caller can tell "too old" (404 on the list)
+// from "deleted elsewhere" (404 on one note) and "changed elsewhere" (409, with the current note).
+
+async function call(method, route, body) {
+  if (!impl) return { ok: false, running: false };
+  const r = await impl.call(method, route, body);
+  return { ...r, ok: r.running && r.status === 200 };
+}
+/** The project's notes, or {ok:false, status:404} when AI Atelier is too old for shared notes. */
+export const notesList = (project, q = '') => call('GET', 'notes?' + new URLSearchParams({ project, ...(q ? { q } : {}) }).toString().replace(/\+/g, '%20'));
+export const noteGet = (id) => call('GET', 'note/' + id);
+export const noteCreate = (project, title = '', body = '') => call('POST', 'notes/create', { project, title, body });
+/** fields: {title?, body?, pinned?}; base: the `updated` stamp the editor loaded; force overwrites. */
+export const noteUpdate = (id, fields, base, force = false) => call('POST', 'notes/update', { id, ...fields, base_updated: base, ...(force ? { force: true } : {}) });
+export const noteDelete = (id) => call('POST', 'notes/delete', { id });
+/** Changes whenever any note changes in AI Atelier (or Posting Organizer). */
+export async function notesSig() {
+  const r = await call('GET', 'notes/signature');
+  if (r.ok) return JSON.stringify(r.sig);
+  const i = await info();
+  return i ? JSON.stringify(i.notes_sig ?? null) : null;
+}
+/** AI Atelier's id for an image file, or null. */
+export async function idForPath(path) {
+  const r = await call('GET', 'images?' + new URLSearchParams({ path, limit: 1 }).toString().replace(/\+/g, '%20'));
+  return r.ok && r.images?.[0]?.path === path ? r.images[0].id : null;
+}

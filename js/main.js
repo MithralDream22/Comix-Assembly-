@@ -6,6 +6,7 @@ import { applyTheme } from './themes.js';
 import { homeView, projectView, appSettings, projectSettings } from './home.js';
 import { editorView } from './editor.js';
 import { writerView } from './writer.js';
+import { notesView } from './notes.js';
 import { exportDialog } from './export.js';
 import { listProjects } from './store.js';
 import { lsGet, lsSet } from './util.js';
@@ -27,6 +28,7 @@ function refreshTop() {
   const crumbs = h('div.crumbs');
   if (app.view !== 'home') crumbs.append(crumb('All comics', () => go('home')));
   if (p && app.view !== 'home') crumbs.append(h('span.sep', '›'), crumb(p.name, () => go('project', p), app.view === 'project'));
+  if (p && app.view === 'notes') crumbs.append(h('span.sep', '›'), crumb('Notes', () => {}, true));
   const items = [logo, crumbs];
   if ((app.view === 'editor' && current?.E) || (app.view === 'writer' && current?.currentPage)) {
     const E = current.E, pg = E ? E.page : current.currentPage(), i = p.pages.indexOf(pg), mode = E ? E.mode : 'script';
@@ -43,6 +45,7 @@ function refreshTop() {
       h('button' + (mode === 'script' ? '.on' : ''), { role: 'tab', on: { click: to('script') } }, 'Script'),
       h('button' + (mode === 'plan' ? '.on' : ''), { role: 'tab', on: { click: to('plan') } }, 'Plan'),
       h('button' + (mode === 'assemble' ? '.on' : ''), { role: 'tab', on: { click: to('assemble') } }, 'Assemble')), h('div.spacer'),
+    h('button.btn.small', { title: 'This comic’s notes (shared with its AI Atelier project)', on: { click: () => go('notes', p) } }, '📝 Notes'),
     h('button.btn.small', { title: 'Comic settings: size, margin, gutter, borders', 'aria-label': 'Comic settings', on: { click: () => app.openSettings() } }, '⚙'),
     h('button.btn.small', { title: 'Export (Ctrl E)', on: { click: () => exportDialog(p, pg) } }, '⤓ Export'));
   } else items.push(h('div.spacer'));
@@ -76,6 +79,7 @@ async function go(view, project = app.project, pageId = null, mode = null) {
   if (view === 'home') current = { el: await homeView() };
   else if (view === 'project') current = { el: projectView(project) };
   else if (view === 'writer') current = writerView(project, pageId);
+  else if (view === 'notes') current = notesView(project);
   else {
     const pg = project.pages.find((x) => x.id === pageId);
     const m = mode || lsGet('comix.mode', null) || (pg && pg.status !== 'plan' ? 'assemble' : 'plan');
@@ -99,7 +103,7 @@ if (isNative) {
   App?.addListener('backButton', () => {
     if (document.querySelector('.modal-back')) { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return; }
     if (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement) { document.activeElement.blur(); return; }
-    if (app.view === 'editor' || app.view === 'writer') go('project', app.project);
+    if (app.view === 'editor' || app.view === 'writer' || app.view === 'notes') go('project', app.project);
     else if (app.view === 'project') go('home');
     else App.exitApp();
   });

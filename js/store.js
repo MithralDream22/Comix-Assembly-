@@ -47,7 +47,7 @@ export function newPage(project, name) {
 }
 export function newProject(name, settings = {}) {
   const now = Date.now();
-  const p = { format: 'comix-assembly', version: 1, id: uid('pj'), name: name || 'Untitled comic', created: now, updated: now, description: '', settings: { ...defaultSettings(), ...settings }, pages: [], assets: {}, cover: null };
+  const p = { format: 'comix-assembly', version: 1, id: uid('pj'), name: name || 'Untitled comic', created: now, updated: now, description: '', settings: { ...defaultSettings(), ...settings }, pages: [], assets: {}, notes: [], cover: null };
   p.pages.push(newPage(p));
   return p;
 }
@@ -56,7 +56,7 @@ export function normalize(p) {
   p.settings = { ...defaultSettings(), ...(p.settings || {}) };
   p.settings.bubble = { ...defaultSettings().bubble, ...(p.settings.bubble || {}) };
   p.settings.guides = { ...defaultSettings().guides, ...(p.settings.guides || {}) };
-  p.pages ||= []; p.assets ||= {};
+  p.pages ||= []; p.assets ||= {}; p.notes ||= [];
   for (const pg of p.pages) {
     pg.panels ||= []; pg.groups ||= []; pg.status ||= 'plan'; pg.notes ||= '';
     for (const pn of pg.panels) { pn.imgs ||= []; pn.notes ||= ''; pn.shot ||= ''; pn.dialogue ||= ''; }
