@@ -1,4 +1,5 @@
-// The page editor: one canvas, two modes (Plan / Assemble), undo, zoom & pan, keyboard.
+// The page editor: one canvas, undo, zoom & pan, keyboard. Assemble is the mode you work in; editing the
+// panels themselves (shape, size, cuts, layouts) is a separate mode you switch on, so it can't happen by accident.
 
 import { app } from './app.js';
 import { h, lsGet, lsSet, clamp, toast } from './util.js';
@@ -10,7 +11,7 @@ import { planMode } from './plan.js';
 import { assembleMode } from './assemble.js';
 import { exportDialog } from './export.js';
 
-export function editorView(project, pageId, mode = 'plan') {
+export function editorView(project, pageId, mode = 'assemble') {
   const page = project.pages.find((p) => p.id === pageId) || project.pages[0];
   const dpr = () => Math.min(3, devicePixelRatio || 1);
 
@@ -88,26 +89,34 @@ export function editorView(project, pageId, mode = 'plan') {
     if (s.bubble && !E.group(s.group)?.bubbles.some((b) => b.id === s.bubble)) return false;
     return true;
   };
-  function changed() { app.save(); redraw(); M()?.changed?.(); }
+  function changed() { app.save(); redraw(); M()?.changed?.(); if (E.mode === 'plan') modes.assemble.changed(); }
 
   // ------------------------------------------------------------------ modes & tools
   const modes = { plan: planMode(E), assemble: assembleMode(E) };
   const M = () => modes[E.mode];
   function setMode(m) {
     if (E.mode === m) return;
+    const keepSel = E.sel?.panel ? { panel: E.sel.panel } : null;
     M()?.leave?.();
-    E.mode = m; app.mode = m; E.sel = null; E.tool = 'select'; E.guides = [];
-    lsSet('comix.mode', m);
+    E.mode = m; app.mode = m; E.sel = keepSel; E.tool = 'select'; E.guides = [];
+    el.classList.toggle('panel-edit', m === 'plan');
     M().enter?.();
+    // both modes share the left column: pages, layers, images, AI Atelier
+    if (!E.left.firstChild) modes.assemble.mountLeft();
+    else modes.assemble.refreshLeft();
     buildTools(); refreshSide(); redraw(); app.refreshTop();
   }
+  E.editPanels = (on = E.mode !== 'plan') => setMode(on ? 'plan' : 'assemble');
   function setTool(t) { E.tool = t; buildTools(); M().toolChanged?.(); redraw(); }
   function buildTools() {
-    toolcol.replaceChildren(...M().tools().map((t) => t === '-' ? h('div.sep') :
+    const editBtn = h('button.icon-btn.edit-panels' + (E.mode === 'plan' ? '.on' : ''), {
+      title: E.mode === 'plan' ? 'Done editing panels (Tab)' : 'Edit panels: shape, size, cut, layouts (Tab)', 'aria-label': 'Edit panels', 'aria-pressed': E.mode === 'plan' ? 'true' : 'false',
+      on: { click: () => E.editPanels() } }, svgIcon('panels'));
+    toolcol.replaceChildren(editBtn, h('div.sep'), ...M().tools().map((t) => t === '-' ? h('div.sep') :
       h('button.icon-btn' + (t.id && E.tool === t.id ? '.on' : ''), { title: t.title, on: { click: () => (t.action ? t.action() : setTool(t.id)) } }, t.icon)));
     toolcol.append(h('div.grow'),
-      h('button.icon-btn' + (panes.left ? '.on' : ''), { title: (E.mode === 'plan' ? 'Pages' : 'Layers & images') + ' panel', 'aria-label': 'Left panel', on: { click: () => togglePane('left') } }, svgIcon('left')),
-      h('button.icon-btn' + (panes.right ? '.on' : ''), { title: (E.mode === 'plan' ? 'Panel descriptions' : 'Lettering & properties') + ' panel', 'aria-label': 'Right panel', on: { click: () => togglePane('right') } }, svgIcon('right')),
+      h('button.icon-btn' + (panes.left ? '.on' : ''), { title: 'Pages, layers & images panel', 'aria-label': 'Left panel', on: { click: () => togglePane('left') } }, svgIcon('left')),
+      h('button.icon-btn' + (panes.right ? '.on' : ''), { title: (E.mode === 'plan' ? 'Page & layouts' : 'Lettering & properties') + ' panel', 'aria-label': 'Right panel', on: { click: () => togglePane('right') } }, svgIcon('right')),
       h('div.sep'),
       h('button.icon-btn', { title: 'Undo (Ctrl Z)', on: { click: () => restore(undo, redo) } }, '↶'), h('button.icon-btn', { title: 'Redo (Ctrl Shift Z)', on: { click: () => restore(redo, undo) } }, '↷'));
   }
@@ -269,7 +278,8 @@ export function editorView(project, pageId, mode = 'plan') {
     if (ctrl && e.key.toLowerCase() === 'e') { e.preventDefault(); exportDialog(project, page); return; }
     if (typing(e)) return;
     if (e.key === ' ') { E.keys.space = true; e.preventDefault(); return; }
-    if (e.key === 'Tab') { e.preventDefault(); setMode(E.mode === 'plan' ? 'assemble' : 'plan'); return; }
+    if (e.key === 'Tab') { e.preventDefault(); E.editPanels(); return; }
+    if (e.key === 'Escape' && E.mode === 'plan' && !E.sel && E.tool === 'select') { E.editPanels(false); return; }
     if (e.key === '0' && !ctrl) { fit(); return; }
     if ((e.key === '+' || e.key === '=') && !ctrl) { zoomBy(1.25); return; }
     if (e.key === '-' && !ctrl) { zoomBy(1 / 1.25); return; }
@@ -298,7 +308,8 @@ export function editorView(project, pageId, mode = 'plan') {
   E.setMode = setMode;
   window.__comix = { E }; // handy from the dev tools console
   E.fit = fit;
-  setMode(mode);
+  setMode('assemble');
+  if (mode === 'plan') setMode('plan'); // moving between pages keeps panel editing on
   return {
     el, E,
     destroy() { ro.disconnect(); removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); offs.forEach((f) => f?.()); M()?.leave?.(); },
@@ -308,6 +319,10 @@ export function editorView(project, pageId, mode = 'plan') {
 function svgIcon(kind) {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('width', '18'); svg.setAttribute('height', '18'); svg.setAttribute('viewBox', '0 0 18 18'); svg.setAttribute('aria-hidden', 'true');
+  if (kind === 'panels') {
+    svg.innerHTML = '<rect x="2" y="2" width="14" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 8h7M9 2v14" stroke="currentColor" stroke-width="1.5"/><rect x="7.6" y="6.6" width="2.8" height="2.8" fill="currentColor"/>';
+    return svg;
+  }
   svg.innerHTML = kind === 'left'
     ? '<rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="3" width="5" height="12" rx="1" fill="currentColor" opacity=".55"/>'
     : '<rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="3" width="5" height="12" rx="1" fill="currentColor" opacity=".55"/>';

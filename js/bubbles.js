@@ -385,26 +385,28 @@ function drawText(ctx, b) {
   ctx.restore();
 }
 
-/** A bubble group placed under the panel stencil: clipped to its panel, optionally flush with the border. */
+/** A bubble group inside a panel: "under" (clipped, the border drawn over it) or "contained" (g.match). */
 export function drawGroupInPanel(ctx, g, panelPts, borderW, opts = {}) {
   if (!g.match) {
     ctx.save(); tracePath(ctx, panelPts); ctx.clip(); drawGroup(ctx, g, opts); ctx.restore();
     return;
   }
-  // "Edge meets the panel border": drawn after the borders. The bubble is cut at the panel's outer
-  // edge and gets its own outline there, so where it reaches the frame its edge IS the frame line,
-  // in the bubble's line weight, instead of the bubble sliding underneath the border.
+  // "Contained": drawn after the borders. The bubble stops at the inner edge of the panel border, and
+  // where it reaches it the panel border becomes the bubble's outline: the bubble's own outline turns and
+  // runs along the frame instead of the bubble looking like it slides under it. With a thin (or no)
+  // panel border the bubble draws its own outline along the edge, in its line weight.
   const sc = Math.hypot(ctx.getTransform().a, ctx.getTransform().b) || 1;
   const B = groupBounds(g);
   const G = makeCanvas(B.w * sc, B.h * sc), gx = G.getContext('2d');
   gx.scale(sc, sc); gx.translate(-B.x, -B.y);
   drawGroup(gx, g, opts);
-  const S = makeCanvas(G.width, G.height), sx = S.getContext('2d');
-  sx.drawImage(G, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = g.stroke; sx.fillRect(0, 0, S.width, S.height);
-  const inner = inset(panelPts, Math.max(0.5, g.strokeW));
-  ctx.save(); tracePath(ctx, panelPts); ctx.clip(); ctx.drawImage(S, B.x, B.y, B.w, B.h); ctx.restore();
-  ctx.save(); tracePath(ctx, inner); ctx.clip(); ctx.drawImage(G, B.x, B.y, B.w, B.h); ctx.restore();
-  void borderW;
+  const bw = Math.max(0, borderW || 0), sw = Math.max(0.5, g.strokeW);
+  if (bw < sw) {
+    const S = makeCanvas(G.width, G.height), sx = S.getContext('2d');
+    sx.drawImage(G, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = g.stroke; sx.fillRect(0, 0, S.width, S.height);
+    ctx.save(); tracePath(ctx, bw > 0 ? inset(panelPts, bw) : panelPts); ctx.clip(); ctx.drawImage(S, B.x, B.y, B.w, B.h); ctx.restore();
+  }
+  ctx.save(); tracePath(ctx, inset(panelPts, Math.max(bw, sw))); ctx.clip(); ctx.drawImage(G, B.x, B.y, B.w, B.h); ctx.restore();
 }
 
 // ------------------------------------------------------------------ hit testing

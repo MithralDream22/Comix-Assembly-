@@ -198,6 +198,8 @@ details > summary { list-style-position: inside; }
 .side-tab { border: 0; background: transparent; padding: 8px 10px; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; white-space: nowrap; font-weight: 600; }
 .side-tab:hover { color: var(--text); }
 .side-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.library .side-tabs { padding: 6px 4px 0; gap: 0; }
+.library .side-tab { padding: 8px 7px; font-size: 13px; }
 .float-bar { position: absolute; z-index: 8; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 8px 22px rgba(0,0,0,.4); white-space: nowrap; max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none; }
 .float-bar .fb { min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 12.5px; }
 .float-bar .fb:hover { background: var(--field); }
@@ -213,11 +215,12 @@ details > summary { list-style-position: inside; }
 .chips .chip.on { color: var(--on-soft); }
 .chip .dot { margin-right: 3px; }
 .chip .dot, .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-/* page strip (Plan) */
-.page-strip { width: 116px; background: var(--sheet-a); border-right: 1px solid var(--line); padding: 10px 10px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; backdrop-filter: blur(12px); }
+/* Pages tab (Assemble's left column) */
+.pages-grid { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 8px 14px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 10px 6px; align-content: start; scrollbar-width: thin; }
+.pages-grid .pages-add { grid-column: 1 / -1; }
 .strip-page { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: transparent; cursor: pointer; padding: 0; }
 .strip-thumb { display: block; border: 3px solid transparent; border-radius: 5px; line-height: 0; }
-.strip-thumb canvas { width: 84px; height: auto; display: block; border-radius: 2px; }
+.strip-thumb canvas { width: 100%; max-width: 96px; height: auto; display: block; border-radius: 2px; }
 .strip-page.cur .strip-thumb { border-color: var(--accent); }
 .strip-page:hover .strip-thumb { border-color: var(--line); }
 .strip-label { font-size: 12px; display: flex; align-items: center; gap: 5px; }
@@ -436,3 +439,8 @@ details > summary { list-style-position: inside; }
 .view .md h1, .view .md h2, .view .md h3 { text-transform: none; letter-spacing: normal; color: inherit; }
 .view .md h2 { font-size: 1.3em; }
 .n-body { background: rgba(0,0,0,.12); }
+
+/* panel editing switched on in Assemble */
+.edit-panels.on { background: var(--accent); color: var(--on-accent); }
+.editor.panel-edit .canvas-wrap, .editor.panel-edit .stage { box-shadow: inset 0 0 0 3px var(--accent); }
+.w-preview { cursor: pointer; }

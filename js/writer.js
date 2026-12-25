@@ -2,9 +2,11 @@
 // everything written here is the same text the planner shows (panel shot, description, dialogue).
 
 import { app } from './app.js';
-import { h, select as selectEl, lsGet, lsSet, debounce, makeCanvas } from './util.js';
+import { h, select as selectEl, lsGet, lsSet, debounce, makeCanvas, modal } from './util.js';
+import { presetGrid } from './home.js';
+import { applyLayoutToPage } from './layouts.js';
 import { SHOTS, newPage, newPanel, onImageLoaded } from './store.js';
-import { renderPage, gutterOf } from './render.js';
+import { renderPage, gutterAcross } from './render.js';
 import { bounds, rectPts, splitWithGutter, tracePath } from './geom.js';
 import { comicMarkdown, copyText, dialogueLines, drawPanelNumbers } from './script.js';
 
@@ -21,7 +23,8 @@ export function writerView(project, pageId) {
   const previewCap = h('div.small.muted', { style: { textAlign: 'center' } });
   const castBox = h('div.col', { style: { gap: '8px' } });
   const right = h('aside.w-right', { 'aria-label': 'Page preview' },
-    h('div.label', 'Page preview · follows the cursor'), h('div.w-preview', previewCv), previewCap,
+    h('div.label', 'Page preview · follows the cursor'), h('div.w-preview', { title: 'Pick a layout for this page', on: { click: () => pickLayout() } }, previewCv), previewCap,
+    h('div.row', { style: { justifyContent: 'center' } }, h('button.btn.small', { title: 'Pick a panel layout for the page in the preview', on: { click: () => pickLayout() } }, '▦ Layout…')),
     h('div.label', { style: { marginTop: '8px' } }, 'Cast'), castBox,
     h('p.small.muted', 'Enter in a line starts the next line; Backspace on an empty name removes it. Names you have used are suggested as you type.'));
   const datalist = h('datalist#w-cast');
@@ -104,13 +107,14 @@ export function writerView(project, pageId) {
       lines);
   }
   function addPanel(pg) {
-    const s = project.settings, g = gutterOf(s);
+    const s = project.settings;
     if (!pg.panels.length) { pg.panels.push(newPanel(rectPts(s.margin, s.margin, s.pageW - 2 * s.margin, s.pageH - 2 * s.margin))); }
     else {
       const big = pg.panels.reduce((a, b) => { const A = bounds(a.pts), B = bounds(b.pts); return A.w * A.h >= B.w * B.h ? a : b; });
       const b = bounds(big.pts), tall = b.h >= b.w;
       const c = tall ? { x: 0, y: b.y + b.h / 2 } : { x: b.x + b.w / 2, y: 0 };
-      const parts = splitWithGutter(big.pts, c, tall ? { x: 1, y: c.y } : { x: c.x, y: 1 }, g);
+      const c2 = tall ? { x: 1, y: c.y } : { x: c.x, y: 1 };
+      const parts = splitWithGutter(big.pts, c, c2, gutterAcross(s, c, c2));
       if (parts) { big.pts = parts[0]; pg.panels.splice(pg.panels.indexOf(big) + 1, 0, newPanel(parts[1])); }
       else pg.panels.push(newPanel(rectPts(s.margin, s.margin, 300, 300)));
     }
@@ -159,6 +163,18 @@ export function writerView(project, pageId) {
     const list = [...count.entries()].sort((a, b) => b[1] - a[1]);
     castBox.replaceChildren(...(list.length ? list.map(([n, c]) => h('div.row', h('span.w-ini', n.slice(0, 2)), h('span.grow', { style: { fontWeight: 600 } }, n.charAt(0) + n.slice(1).toLowerCase()), h('span.small.muted', `${c} line${c > 1 ? 's' : ''}`))) : [h('div.small.muted', 'Names appear here as you write dialogue.')]));
   }
+  async function pickLayout() {
+    const pg = cur.page;
+    if (!pg) return;
+    let polys = null;
+    const body = [h('p.small.muted', 'Pick a layout for this page. What you wrote carries over by panel number. Fine-tune the panels in Assemble with ✎ Edit panels.'),
+      presetGrid(project, (pl) => { polys = pl; document.querySelector('.modal-back .btn.primary')?.click(); })];
+    const ok = await modal(`Layout · page ${project.pages.indexOf(pg) + 1}`, body, [{ label: 'Cancel', value: false }, { label: 'Close', primary: true, value: true }], { wide: true });
+    if (!ok || !polys) return;
+    if (!(await applyLayoutToPage(pg, polys))) return;
+    cur.panel = null;
+    app.save(); build(); buildOutline(); drawPreview();
+  }
   function drawPreview() {
     const pg = cur.page, s = project.settings;
     if (!pg) return;
@@ -168,7 +184,7 @@ export function writerView(project, pageId) {
     const ctx = previewCv.getContext('2d');
     ctx.setTransform(2 * k, 0, 0, 2 * k, 0, 0);
     renderPage(ctx, project, pg);
-    drawPanelNumbers(ctx, pg, s.pageW);
+    drawPanelNumbers(ctx, pg, s.pageW, true, 0.05);
     if (cur.panel) { ctx.save(); ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 3 / k; tracePath(ctx, cur.panel.pts); ctx.stroke(); ctx.restore(); }
     const pi = project.pages.indexOf(pg), ni = cur.panel ? pg.panels.indexOf(cur.panel) : -1;
     const shot = cur.panel && SHOTS.find(([c]) => c === cur.panel.shot);

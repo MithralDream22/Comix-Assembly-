@@ -95,7 +95,7 @@ Images are copied in when you add them, so moving or deleting the originals neve
 
 ## How it works
 
-**Comics → overview → Script / Plan / Assemble.**
+**Comics → overview → Script / Assemble.**
 
 - **The overview** shows a comic's pages as **spreads**, in reading order: the cover alone, then facing pages, mirrored for right-to-left comics. There is also a **grid** view with rename, insert, duplicate and delete on each page. Drag a page onto another to move it there.
   - Along the top are totals: pages done, panels, lines lettered and images.
@@ -104,37 +104,37 @@ Images are copied in when you add them, so moving or deleting the originals neve
 - **Script** is writer mode: the whole comic as one script.
   - Each page has its notes, and each panel has a shot type, a description and dialogue lines (NAME and line). Enter starts the next line, and names you have used are suggested.
   - An outline on the left jumps between pages and panels.
-  - On the right, a live preview of the page highlights the panel you're writing, and a cast list counts each character's lines.
-  - **＋ Panel** splits the page's largest panel; reshape it in Plan.
-- **Plan** and **Assemble** work on one page; **Tab** switches between them.
+  - On the right, a live preview of the page (with big panel numbers) highlights the panel you're writing, and a cast list counts each character's lines.
+  - **▦ Layout…** under the preview (or a click on the preview) picks a layout for that page. What you wrote carries over by panel number.
+  - **＋ Panel** splits the page's largest panel.
+- **Assemble** works on one page: images, bubbles and, when you switch it on, the panels themselves.
 
-### Plan: panels and what goes in them
+### Assemble: the left column
 
-- On the left, a **page strip** shows every page with its status; tap one to switch pages, or **＋ Page** to add one.
+Tabs for **Pages** (every page with its status; tap one to switch, **＋ Page** to add one), **Layers**, **Images** (this comic's) and **Atelier** (your AI Atelier library). The column stays put while you edit panels.
+
+### Editing panels (in Assemble)
+
+Panels only change shape when you ask for it: press **Tab**, or the **▦ Edit panels** button at the top of the tool column. The page gets a coloured frame while it's on; **Tab**, **Esc** or the button again turns it off.
+
 - Selecting a panel brings up a **floating bar** next to it with the shot type, split into rows or columns, duplicate, straighten and delete.
 - The first line of each description shows inside its panel on the page.
-- Along the bottom are **chips** for snapping, guides, and margin and gutter.
-- The sidebar has tabs: **Panels** (the descriptions), **Page** (name, status, notes, guides, script out) and **Layouts**.
-- The page shows numbered panels. In the Panels tab, each panel gets a card with:
-  - a **shot type** drop-down (establishing, wide, medium, close-up, over the shoulder, POV, low angle…). Its name appears next to the panel number on the page, or under it if the panel is narrow; only where even that would be too small to read does the short code (such as CU) stand in;
-  - a **description** box for what we see;
-  - a **dialogue** box, one line each (`NAME: line`, `CAPTION: …`, `SFX: …`).
-  
-  Both boxes grow as you write. Page notes and layouts fold away above the cards, so the descriptions get the room.
+- Along the bottom are **chips** for snapping, guides, and margin and gutters.
+- The sidebar has two tabs: **Page** (name, status, notes, panel tools, guides, script out) and **Layouts**.
 - **Panels behave like vector shapes:**
   - **Drag a corner** to reshape the panel. Edges lean towards clean angles, 90° first and lightly 45°, and corners snap to margins, gutters and other panels' edges.
   - **Drag an edge** to move just that side. Straight edges stay straight.
   - **Drag inside a panel** to move it with all four corners, along with its images and bubbles.
   - **Double-click an edge** to add a corner. Select a corner and press **Delete** to remove it.
-  - **Slanted gutters:** a corner or a slanted edge dragged near a slanted neighbour snaps onto the line exactly one gutter away from that neighbour's facing edge, so the gutter stays even. A corner also keeps its straight edge level while it slides along that line.
-  - Corners also snap to one gutter's distance from other panels' corners, across and down, for lining things up by hand.
+  - **Slanted gutters:** a corner, a slanted edge, or a whole panel being moved near a slanted neighbour snaps onto the line exactly one gutter away from that neighbour's facing edge, so the gutter stays even. A corner also keeps its straight edge level while it slides along that line.
+  - Snapping is gentle: it only takes over within a few pixels on screen, so you can place things close to a line without being pulled onto it. Corners also snap to one gutter's distance from other panels' corners, across and down, for lining things up by hand.
   - Hold **Alt** to switch snapping off while you drag, or turn it off with 🧲.
 - **Adding panels:** drag on an empty part of the page, use **＋ Add panel** (fills the free space at the bottom), or press **P** to draw one anywhere.
 - **Splitting panels:**
   - **✂ Cut (K):** drag a line across one or more panels. It snaps straight near 0°/90° and opens a gutter of the right width.
   - With a panel selected, the 2/3 row and column buttons split it evenly.
-- **Layouts:** presets for the common pages (splash, tiers, grids, 2·1·2, big top, slanted tiers…). **★ Save this layout** keeps your own, and saved layouts are available in every comic. Applying a layout keeps the notes and art by panel number.
-- **Guides:** set a number of columns and rows (in the planner, or in the comic settings). They divide the area inside the margin into even cells spaced by the gutter, show as faint cyan cells, and panel edges snap to them. ▦ shows or hides them.
+- **Layouts:** presets for the common pages (splash, tiers, grids, 2·1·2, big top) and slanted and split ones (diagonal split, slashed columns, zig-zag tiers, split tiers, cross cut, wedge, stepped, impact…). They're also in Script. **★ Save this layout** keeps your own, and saved layouts are available in every comic. Applying a layout keeps the notes and art by panel number.
+- **Guides:** set a number of columns and rows (in the Page tab while editing panels, or in the comic settings). They divide the area inside the margin into even cells spaced by the gutters, show as faint cyan cells, and panel edges snap to them. ▦ shows or hides them.
 - **Script out:** *⧉ Copy* puts the page's planning texts on the clipboard as Markdown, *⤓ .md* saves them as a file, and *🖼 Page + script* saves one image with the page preview (panels numbered, shot types shown) next to its script. **📝 Script** on the comic's page list shows the whole comic's script for copying or saving.
 - **⇅ Renumber** orders panels top to bottom, left to right (or right to left for manga, set in the comic settings). ▲▼ change the order by hand.
 
@@ -143,7 +143,7 @@ Images are copied in when you add them, so moving or deleting the originals neve
 **⚙ Comic settings** set:
 - the page size;
 - the **margin**, the distance from the panel borders to the edge of the canvas;
-- the **gutter**, the space between panels. It follows the margin until you turn that off;
+- the **gutters**, the space between panels: **vertical ↔** (between panels side by side) and **horizontal ↕** (between tiers) can differ. Slanted gutters get a blend of the two by their angle. Both follow the margin until you turn that off;
 - the border width and colour, the page and empty-panel colours, the row and column guides, and the reading direction.
 
 A switch at the bottom makes these the **defaults for new comics**. You can also set the defaults directly under ☰ Settings → New comics: page size, margin, gutter, border and guides.
@@ -172,7 +172,7 @@ There is no print bleed, since this is for digital comics.
   - for a bubble: shape, text size, bold, over or under the stencil, chain, edit, delete;
   - for an image: fill, fit, flip, straighten, delete;
   - for an empty panel: add an image, or start a bubble.
-- The script you wrote in Plan is shown beside the panel you're working on. Click 💬 next to a dialogue line to drop it onto the panel as a speech bubble (CAPTION lines become caption boxes, SFX lines become bursts).
+- The script you wrote is shown beside the panel you're working on. Click 💬 next to a dialogue line to drop it onto the panel as a speech bubble (CAPTION lines become caption boxes, SFX lines become bursts).
 
 ### Speech bubbles
 
@@ -195,7 +195,10 @@ There is no print bleed, since this is for digital comics.
   - double-clicking a handle removes or resets it, and **↺** straightens the whole link.
   
   Bend points move along with the bubbles. Switch a link between trail and merge, or cut it, in the side panel. Shift-drag moves the whole group.
-- **Over or under the stencil:** bubbles normally sit over the panels and can cross gutters. **Under the stencil** puts a group inside a panel, clipped by it. **Edge meets the panel border** then cuts the bubble at the panel edge and gives it its own outline there, instead of letting it slide under the border.
+- **Layer**, three ways for a bubble group to sit:
+  - **Under:** inside its panel, under the panel border. Whatever runs past the edge is hidden.
+  - **Contained:** inside its panel, and where it meets the edge its outline runs along the panel border (the border becomes the bubble's edge; with no border, the bubble draws its own line there).
+  - **Above:** over the panel borders and gutters, free to run into another panel.
 
 ### Export
 
@@ -209,8 +212,8 @@ There is no print bleed, since this is for digital comics.
 
 | Key | Does |
 |---|---|
-| Tab | Plan ⇄ Assemble |
-| V / P / K | Select · draw panel · cut panels (Plan) |
+| Tab | Edit panels on / off (Assemble) |
+| V / P / K | Select · draw panel · cut panels (while editing panels) |
 | T / C / I | Speech bubble · chain a bubble · add images (Assemble) |
 | Ctrl Z / Ctrl Shift Z | Undo / redo (per page) |
 | Delete | Delete the selected panel, corner, image or bubble |
@@ -241,7 +244,7 @@ js/platform.js  desktop / Android / web differences (sharing files on Android)
 android/        the Android app (Capacitor); scripts/build-web.mjs copies the app into www/ for it
 js/home.js      comics and pages views, layout picker, settings dialogs
 js/editor.js    page editor: canvas, zoom/pan, undo, keyboard
-js/plan.js      Plan mode: panel editing, snapping, cuts, layouts, panel notes
+js/plan.js      Panel editing (toggled in Assemble): shapes, snapping, cuts, layouts
 js/notes.js     Notes: comic notes and the linked AI Atelier project's shared notes
 js/markdown.js  Small, safe Markdown renderer for notes
 js/picker.js    AI Atelier browser and the image picker pop-up

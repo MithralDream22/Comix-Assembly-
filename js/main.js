@@ -31,7 +31,7 @@ function refreshTop() {
   if (p && app.view === 'notes') crumbs.append(h('span.sep', '›'), crumb('Notes', () => {}, true));
   const items = [logo, crumbs];
   if ((app.view === 'editor' && current?.E) || (app.view === 'writer' && current?.currentPage)) {
-    const E = current.E, pg = E ? E.page : current.currentPage(), i = p.pages.indexOf(pg), mode = E ? E.mode : 'script';
+    const E = current.E, pg = E ? E.page : current.currentPage(), i = p.pages.indexOf(pg), mode = E ? 'assemble' : 'script';
     if (E) crumbs.append(h('span.sep', '›'), h('button.icon-btn.sm', { title: 'Previous page (PgUp)', 'aria-label': 'Previous page', disabled: i <= 0, on: { click: () => stepPage(-1) } }, '‹'),
       crumb(`${i + 1}. ${pg.name}`, () => {}, true),
       h('button.icon-btn.sm', { title: 'Next page (PgDn)', 'aria-label': 'Next page', disabled: i >= p.pages.length - 1, on: { click: () => stepPage(1) } }, '›'));
@@ -39,11 +39,10 @@ function refreshTop() {
     const to = (m) => () => {
       if (m === mode) return;
       if (m === 'script') return go('writer', p, pg.id);
-      if (E) E.setMode(m); else go('editor', p, pg.id, m);
+      go('editor', p, pg.id, 'assemble');
     };
-    items.push(h('div.spacer'), h('div.mode-tabs', { role: 'tablist', title: 'Tab switches Plan / Assemble' },
+    items.push(h('div.spacer'), h('div.mode-tabs', { role: 'tablist' },
       h('button' + (mode === 'script' ? '.on' : ''), { role: 'tab', on: { click: to('script') } }, 'Script'),
-      h('button' + (mode === 'plan' ? '.on' : ''), { role: 'tab', on: { click: to('plan') } }, 'Plan'),
       h('button' + (mode === 'assemble' ? '.on' : ''), { role: 'tab', on: { click: to('assemble') } }, 'Assemble')), h('div.spacer'),
     h('button.btn.small', { title: 'This comic’s notes (shared with its AI Atelier project)', on: { click: () => go('notes', p) } }, '📝 Notes'),
     h('button.btn.small', { title: 'Comic settings: size, margin, gutter, borders', 'aria-label': 'Comic settings', on: { click: () => app.openSettings() } }, '⚙'),
@@ -82,7 +81,7 @@ async function go(view, project = app.project, pageId = null, mode = null) {
   else if (view === 'notes') current = notesView(project);
   else {
     const pg = project.pages.find((x) => x.id === pageId);
-    const m = mode || lsGet('comix.mode', null) || (pg && pg.status !== 'plan' ? 'assemble' : 'plan');
+    const m = mode === 'plan' ? 'plan' : 'assemble'; // page buttons keep panel editing on; everything else opens in Assemble
     current = editorView(project, pageId, m);
   }
   main.replaceChildren(current.el);

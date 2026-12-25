@@ -73,8 +73,8 @@ export async function copyText(text, what = 'Script') {
 
 // ------------------------------------------------------------------ panel numbers on a page preview
 
-export function drawPanelNumbers(ctx, page, pageW, corner = true) {
-  const r0 = pageW * 0.022;
+export function drawPanelNumbers(ctx, page, pageW, corner = true, size = 0.022) {
+  const r0 = pageW * size;
   page.panels.forEach((pn, i) => {
     const b = bounds(pn.pts), c = centroid(pn.pts), at0 = contains(pn.pts, c) ? c : pn.pts[0];
     const r = Math.min(r0, b.w / 3, b.h / 3);

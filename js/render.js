@@ -6,18 +6,26 @@ import { imageOf } from './store.js';
 import { drawGroup, drawGroupInPanel } from './bubbles.js';
 import { makeCanvas } from './util.js';
 
-export const gutterOf = (s) => (s.linked ? s.margin : s.gutter);
+/** Gutters: x = between panels side by side (the vertical gutter strips), y = between rows. */
+export const gutterXY = (s) => (s.linked ? { x: s.margin, y: s.margin } : { x: s.gutter, y: s.gutterY ?? s.gutter });
+/** The gutter across an edge whose unit normal is (nx, ny): x for upright edges, y for level ones, blended for slants. */
+export const gutterFor = (s, nx, ny) => { const g = gutterXY(s); return g.x * nx * nx + g.y * ny * ny; };
+/** The gutter across a cut from a to b. */
+export const gutterAcross = (s, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1; return gutterFor(s, -dy / L, dx / L); };
+export const gutterOf = (s) => gutterXY(s).x;
+/** For labels: "70" or "70 × 50" (vertical × horizontal). */
+export const gutterLabel = (s) => { const g = gutterXY(s); return g.x === g.y ? String(g.x) : `${g.x} ↔ · ${g.y} ↕`; };
 
 /** Row and column guides: the cell edges of an even grid inside the margin, cells spaced by the gutter. */
 export function gridGuides(s) {
-  const G = s.guides || {}, m = s.margin, g = gutterOf(s);
-  const cells = (n, from, len) => {
+  const G = s.guides || {}, m = s.margin, gg = gutterXY(s);
+  const cells = (n, from, len, g) => {
     if (!(n > 0)) return [];
     const c = (len - (n - 1) * g) / n, out = [];
     for (let k = 0; k < n; k++) { const a = from + k * (c + g); out.push([a, a + c]); }
     return out;
   };
-  return { cols: cells(G.cols, m, s.pageW - 2 * m), rows: cells(G.rows, m, s.pageH - 2 * m) };
+  return { cols: cells(G.cols, m, s.pageW - 2 * m, gg.x), rows: cells(G.rows, m, s.pageH - 2 * m, gg.y) };
 }
 
 export function drawImg(ctx, project, im, alpha = 1) {

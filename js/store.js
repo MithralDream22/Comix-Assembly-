@@ -30,7 +30,7 @@ export const STATUSES = [
 export function defaultSettings() {
   return {
     pageW: 1800, pageH: 2700,
-    margin: 70, gutter: 70, linked: true,     // margin = panel border to canvas edge; linked keeps gutter = margin
+    margin: 70, gutter: 70, gutterY: 70, linked: true,     // margin = panel border to canvas edge; linked keeps gutter = margin
     borderW: 6, borderColor: '#111111', panelColor: '#ffffff', pageColor: '#ffffff',
     rtl: false,
     guides: { cols: 0, rows: 0, show: true },   // row / column guides inside the margin, spaced by the gutter
@@ -53,7 +53,9 @@ export function newProject(name, settings = {}) {
 }
 /** Older or partial files: fill in anything missing. */
 export function normalize(p) {
-  p.settings = { ...defaultSettings(), ...(p.settings || {}) };
+  const raw = p.settings || {};
+  p.settings = { ...defaultSettings(), ...raw };
+  p.settings.gutterY = raw.gutterY ?? raw.gutter ?? p.settings.gutter; // older comics had one gutter for both
   p.settings.bubble = { ...defaultSettings().bubble, ...(p.settings.bubble || {}) };
   p.settings.guides = { ...defaultSettings().guides, ...(p.settings.guides || {}) };
   p.pages ||= []; p.assets ||= {}; p.notes ||= [];

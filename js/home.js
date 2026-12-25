@@ -66,11 +66,11 @@ async function createProject() {
   const ok = await modal('New comic', [
     h('div.label', 'Title'), name,
     h('div.label', 'Page size'), select(PAGE_SIZES.map(([id, l]) => [id, l]), size, (v) => { size = v; }),
-    h('p.small.muted', `Margin ${D.margin} px · gutter ${D.linked ? D.margin : D.gutter} px · border ${D.borderW} px (your defaults for new comics, set in ☰ Settings). You can change them later in the comic’s settings.`),
+    h('p.small.muted', `Margin ${D.margin} px · gutters ${D.linked ? D.margin : D.gutter === (D.gutterY ?? D.gutter) ? D.gutter : D.gutter + ' ↔ / ' + D.gutterY + ' ↕'} px · border ${D.borderW} px (your defaults for new comics, set in ☰ Settings). You can change them later in the comic’s settings.`),
   ], [{ label: 'Cancel', value: false }, { label: 'Create', primary: true, value: true }]);
   if (!ok) return;
   const [, , pageW, pageH] = PAGE_SIZES.find((s) => s[0] === size);
-  const p = newProject(name.value.trim() || 'Untitled comic', { pageW, pageH, margin: D.margin, gutter: D.linked ? D.margin : D.gutter, linked: D.linked, borderW: D.borderW, guides: { cols: D.cols || 0, rows: D.rows || 0, show: true } });
+  const p = newProject(name.value.trim() || 'Untitled comic', { pageW, pageH, margin: D.margin, gutter: D.linked ? D.margin : D.gutter, gutterY: D.linked ? D.margin : (D.gutterY ?? D.gutter), linked: D.linked, borderW: D.borderW, guides: { cols: D.cols || 0, rows: D.rows || 0, show: true } });
   await saveProject(p);
   app.go('project', p);
 }
@@ -119,7 +119,7 @@ export function projectView(p) {
   const thumbs = new Map();
   const thumb = (pg) => { if (!thumbs.has(pg.id)) thumbs.set(pg.id, renderThumb(p, pg, 200)); return thumbs.get(pg.id); };
   let dragFrom = -1;
-  const openPage = (pg, m) => app.go('editor', p, pg.id, m || (pg.status === 'plan' ? 'plan' : 'assemble'));
+  const openPage = (pg, m) => (m === 'script' ? app.go('writer', p, pg.id) : app.go('editor', p, pg.id, 'assemble'));
 
   function pageTile(pg, i, { inSpread = false } = {}) {
     const dim = filter !== 'all' && pg.status !== filter;
@@ -177,8 +177,8 @@ export function projectView(p) {
       check(C.noImage, 'Panels with no image', '#FFD479', 'assemble'),
       check(C.soft, 'Images shown above 150% (may look soft)', '#FFD479', 'assemble'),
       check(C.offPage, 'Bubbles near or past the page edge', '#FF9A9A', 'assemble'),
-      check(C.noDesc, 'Panels without a description', '#8FD0FF', 'plan'),
-      check(C.planning, 'Pages still in planning', '#8FD0FF', 'plan'),
+      check(C.noDesc, 'Panels without a description', '#8FD0FF', 'script'),
+      check(C.planning, 'Pages still in planning', '#8FD0FF', 'script'),
     ].filter(Boolean);
 
     el.replaceChildren(h('div.ov-wrap',
@@ -281,13 +281,15 @@ export async function projectSettings(p) {
   });
   const wIn = numField('W', s.pageW, (v) => { s.pageW = v; sizeSel.value = ''; }, { min: 200, max: 12000, unit: 'px' });
   const hIn = numField('H', s.pageH, (v) => { s.pageH = v; sizeSel.value = ''; }, { min: 200, max: 12000, unit: 'px' });
-  const gutIn = numField('', s.linked ? s.margin : s.gutter, (v) => { s.gutter = v; }, { min: 0, max: 1000, unit: 'px' });
-  gutIn.querySelector('input').disabled = s.linked;
-  const marIn = numField('', s.margin, (v) => { s.margin = v; if (s.linked) { s.gutter = v; gutIn.querySelector('input').value = v; } }, { min: 0, max: 1000, unit: 'px' });
+  const gutIn = numField('Vertical ↔', s.linked ? s.margin : s.gutter, (v) => { s.gutter = v; }, { min: 0, max: 1000, unit: 'px', title: 'Between panels side by side' });
+  const gutYIn = numField('Horizontal ↕', s.linked ? s.margin : (s.gutterY ?? s.gutter), (v) => { s.gutterY = v; }, { min: 0, max: 1000, unit: 'px', title: 'Between rows of panels' });
+  const lockGut = (on) => { for (const f of [gutIn, gutYIn]) { const i = f.querySelector('input'); i.disabled = on; if (on) i.value = s.margin; } };
+  lockGut(s.linked);
+  const marIn = numField('', s.margin, (v) => { s.margin = v; if (s.linked) lockGut(true); }, { min: 0, max: 1000, unit: 'px' });
   const body = h('div.form-grid',
     h('span.lbl', 'Page size'), h('div.col', sizeSel, h('div.row', wIn, hIn)),
     h('span.lbl', 'Margin'), h('div.row', marIn, h('span.small.muted', 'panel border → page edge')),
-    h('span.lbl', 'Gutter'), h('div.row', gutIn, switchEl('Same as margin', s.linked, (v) => { s.linked = v; gutIn.querySelector('input').disabled = v; if (v) { s.gutter = s.margin; gutIn.querySelector('input').value = s.margin; } })),
+    h('span.lbl', 'Gutters'), h('div.col', { style: { gap: '4px' } }, h('div.row.wrap', gutIn, gutYIn), switchEl('Both the same as the margin', s.linked, (v) => { s.linked = v; lockGut(v); if (!v) { gutIn.querySelector('input').value = s.gutter; gutYIn.querySelector('input').value = s.gutterY ?? s.gutter; } })),
     h('span.lbl', 'Panel border'), h('div.row', numField('', s.borderW, (v) => { s.borderW = v; }, { min: 0, max: 80, unit: 'px' }), colorField('Colour', s.borderColor, (v) => { s.borderColor = v; })),
     h('span.lbl', 'Colours'), h('div.row', colorField('Page', s.pageColor, (v) => { s.pageColor = v; }), colorField('Empty panel', s.panelColor, (v) => { s.panelColor = v; })),
     h('span.lbl', 'Guides'), h('div.row', numField('Columns', s.guides?.cols || 0, (v) => { s.guides = { ...(s.guides || {}), cols: v, show: true }; }, { min: 0, max: 12 }), numField('Rows', s.guides?.rows || 0, (v) => { s.guides = { ...(s.guides || {}), rows: v, show: true }; }, { min: 0, max: 12 })),
@@ -298,7 +300,7 @@ export async function projectSettings(p) {
     switchEl('Also use page size, margin, gutter, border and guides as the defaults for new comics', false, (v) => { asDefault = v; })],
   [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }], { wide: true });
   if (!ok) return false;
-  if (s.linked) s.gutter = s.margin;
+  if (s.linked) { s.gutter = s.margin; s.gutterY = s.margin; }
   const sx = s.pageW / p.settings.pageW, sy = s.pageH / p.settings.pageH;
   if (sx !== 1 || sy !== 1) {
     const k = Math.min(sx, sy);
@@ -308,7 +310,7 @@ export async function projectSettings(p) {
     }
   }
   p.settings = normalize({ settings: s }).settings;
-  if (asDefault) setSettings({ newComic: { size: PAGE_SIZES.find((x) => x[2] === s.pageW && x[3] === s.pageH)?.[0] || state.settings.newComic.size, margin: s.margin, gutter: s.gutter, linked: s.linked, borderW: s.borderW, cols: s.guides?.cols || 0, rows: s.guides?.rows || 0 } });
+  if (asDefault) setSettings({ newComic: { size: PAGE_SIZES.find((x) => x[2] === s.pageW && x[3] === s.pageH)?.[0] || state.settings.newComic.size, margin: s.margin, gutter: s.gutter, gutterY: s.gutterY ?? s.gutter, linked: s.linked, borderW: s.borderW, cols: s.guides?.cols || 0, rows: s.guides?.rows || 0 } });
   app.save();
   return true;
 }
@@ -318,13 +320,15 @@ export async function projectSettings(p) {
 function newComicDefaults() {
   const D = { ...state.settings.newComic };
   const save = () => setSettings({ newComic: { ...D } });
-  const gut = numField('Gutter', D.linked ? D.margin : D.gutter, (v) => { D.gutter = v; save(); }, { min: 0, max: 1000, unit: 'px' });
-  gut.querySelector('input').disabled = D.linked;
+  const gut = numField('Vertical gutter', D.linked ? D.margin : D.gutter, (v) => { D.gutter = v; save(); }, { min: 0, max: 1000, unit: 'px' });
+  const gutY = numField('Horizontal gutter', D.linked ? D.margin : (D.gutterY ?? D.gutter), (v) => { D.gutterY = v; save(); }, { min: 0, max: 1000, unit: 'px' });
+  const lock = (on) => { for (const f of [gut, gutY]) { const i = f.querySelector('input'); i.disabled = on; if (on) i.value = D.margin; } };
+  lock(D.linked);
   return h('div.col', { style: { gap: '6px' } },
     h('div.row.wrap', h('span.small.muted', 'Page size'), select(PAGE_SIZES.map(([id, l]) => [id, l]), D.size, (v) => { D.size = v; save(); })),
     h('div.row.wrap',
-      numField('Margin', D.margin, (v) => { D.margin = v; if (D.linked) { D.gutter = v; gut.querySelector('input').value = v; } save(); }, { min: 0, max: 1000, unit: 'px' }),
-      gut, switchEl('Gutter = margin', D.linked, (v) => { D.linked = v; gut.querySelector('input').disabled = v; if (v) { D.gutter = D.margin; gut.querySelector('input').value = D.margin; } save(); })),
+      numField('Margin', D.margin, (v) => { D.margin = v; if (D.linked) { D.gutter = v; D.gutterY = v; lock(true); } save(); }, { min: 0, max: 1000, unit: 'px' }),
+      gut, gutY, switchEl('Gutters = margin', D.linked, (v) => { D.linked = v; if (v) { D.gutter = D.margin; D.gutterY = D.margin; } lock(v); save(); })),
     h('div.row.wrap', numField('Border', D.borderW, (v) => { D.borderW = v; save(); }, { min: 0, max: 80, unit: 'px' }),
       numField('Guide columns', D.cols || 0, (v) => { D.cols = v; save(); }, { min: 0, max: 12 }), numField('rows', D.rows || 0, (v) => { D.rows = v; save(); }, { min: 0, max: 12 })));
 }

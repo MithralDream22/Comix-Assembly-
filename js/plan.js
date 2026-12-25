@@ -1,17 +1,15 @@
-// Plan mode: shape the panels (vector-style editing with soft snapping) and write what goes in each one.
+// Panel editing (switched on from Assemble): shape the panels like vector shapes, with soft snapping, cut
+// them, apply layouts. What goes in each panel is written in Script.
 
 import { h, seg, select as selectEl, toast, prompt, confirm, clone, uid, modal, clamp, lsGet, lsSet, debounce } from './util.js';
-import { renderThumb } from './render.js';
-import { addPageAt } from './home.js';
 import { pageMarkdown, copyText, drawShotPill } from './script.js';
 import { saveText, saveSheet } from './export.js';
 import { app } from './app.js';
 import { state, setSettings } from './state.js';
 import { bounds, centroid, segDist, tracePath, rectPts, splitWithGutter, isRect, dist, contains, area } from './geom.js';
-import { gutterOf, gridGuides } from './render.js';
-const STATUS_DOT = { plan: '#8FD0FF', art: '#FFD479', letter: '#FFB0D8', done: '#7FE3A2' };
+import { gutterXY, gutterFor, gutterAcross, gutterLabel, gridGuides } from './render.js';
 import { newPanel, STATUSES, SHOTS } from './store.js';
-import { saveUserLayout, deleteUserLayout } from './layouts.js';
+import { saveUserLayout, deleteUserLayout, applyLayoutToPage } from './layouts.js';
 import { presetGrid } from './home.js';
 
 const DEG = Math.PI / 180;
@@ -21,11 +19,11 @@ export function planMode(E) {
   let drag = null, hover = null;
 
   const snapOn = () => state.settings.snap && !E.keys.alt;
-  const thr = () => 9 / E.view.z;
+  const thr = () => 5 / E.view.z; // screen px: snaps only when you are really close
 
   // ------------------------------------------------------------------ guides for snapping
   function guideLines(exclude) {
-    const s = E.s, m = s.margin, g = gutterOf(s);
+    const s = E.s, m = s.margin, G = gutterXY(s);
     const xs = [m, s.pageW - m, s.pageW / 2], ys = [m, s.pageH - m, s.pageH / 2];
     const gg = gridGuides(s);
     for (const [a, b] of gg.cols) xs.push(a, b);
@@ -33,15 +31,15 @@ export function planMode(E) {
     for (const pn of page.panels) {
       if (pn === exclude) continue;
       const b = bounds(pn.pts);
-      xs.push(b.x, b.x1, b.x - g, b.x1 + g); ys.push(b.y, b.y1, b.y - g, b.y1 + g);
+      xs.push(b.x, b.x1, b.x - G.x, b.x1 + G.x); ys.push(b.y, b.y1, b.y - G.y, b.y1 + G.y);
       // corners, and the gutter's distance from them (so corners can be lined up by hand)
-      for (const p of pn.pts) { xs.push(p.x, p.x - g, p.x + g); ys.push(p.y, p.y - g, p.y + g); }
+      for (const p of pn.pts) { xs.push(p.x, p.x - G.x, p.x + G.x); ys.push(p.y, p.y - G.y, p.y + G.y); }
     }
     return { xs, ys };
   }
   /** Every other panel's edges, pushed out by the gutter: where the facing edge of a neighbour belongs. */
   function gutterLines(exclude) {
-    const g = gutterOf(E.s), out = [];
+    const out = [];
     for (const pn of page.panels) {
       if (pn === exclude) continue;
       const n = pn.pts.length, sgn = area(pn.pts) > 0 ? 1 : -1;
@@ -49,14 +47,15 @@ export function planMode(E) {
         const a = pn.pts[i], b = pn.pts[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
         if (L < 20) continue;
         const nx = (dy / L) * sgn, ny = (-dx / L) * sgn; // outward normal
-        out.push({ p: { x: a.x + nx * g, y: a.y + ny * g }, d: { x: dx / L, y: dy / L }, L, slanted: Math.abs(dx) > 0.5 && Math.abs(dy) > 0.5 });
+        const g = gutterFor(E.s, nx, ny);
+        out.push({ p: { x: a.x + nx * g, y: a.y + ny * g }, d: { x: dx / L, y: dy / L }, n: { x: nx, y: ny }, L, slanted: Math.abs(dx) > 0.5 && Math.abs(dy) > 0.5 });
       }
     }
     return out;
   }
   /** The nearest gutter line to p (within the snap distance, alongside its edge), and p projected onto it. */
   function nearestGutterLine(p, lines, slantedOnly = true) {
-    let best = null, bd = thr() * 1.3;
+    let best = null, bd = thr();
     for (const ln of lines) {
       if (slantedOnly && !ln.slanted) continue;
       const t = (p.x - ln.p.x) * ln.d.x + (p.y - ln.p.y) * ln.d.y;
@@ -84,7 +83,7 @@ export function planMode(E) {
       const ang = Math.atan2(p.y - q.y, p.x - q.x), len = dist(p, q);
       if (len < 10) continue;
       const k = Math.round(ang / (45 * DEG)), dev = Math.abs(ang - k * 45 * DEG), axis = k % 2 === 0;
-      if (dev < (axis ? 6 : 2.5) * DEG) cons.push({ q, dir: { x: Math.round(Math.cos(k * 45 * DEG) * 1e6) / 1e6, y: Math.round(Math.sin(k * 45 * DEG) * 1e6) / 1e6 }, axis });
+      if (dev < (axis ? 3 : 1.5) * DEG) cons.push({ q, dir: { x: Math.round(Math.cos(k * 45 * DEG) * 1e6) / 1e6, y: Math.round(Math.sin(k * 45 * DEG) * 1e6) / 1e6 }, axis });
     }
     const { xs, ys } = guideLines(pn);
     // neighbours are not guides for themselves, but other corners of this panel are
@@ -103,7 +102,7 @@ export function planMode(E) {
       if (axisCon) q = cross(ln.p, ln.d, axisCon.q, axisCon.dir) || q;
       else if (!along && sy != null) { q = cross(ln.p, ln.d, { x: 0, y: sy }, { x: 1, y: 0 }) || q; E.guides.push({ y: sy }); }
       else if (along && sx != null) { q = cross(ln.p, ln.d, { x: sx, y: 0 }, { x: 0, y: 1 }) || q; E.guides.push({ x: sx }); }
-      if (dist(q, p) < thr() * 4) {
+      if (dist(q, p) < thr() * 3) {
         E.guides.push({ a: { x: ln.p.x - ln.d.x * ln.L * 0.1, y: ln.p.y - ln.d.y * ln.L * 0.1 }, b: { x: ln.p.x + ln.d.x * ln.L * 1.1, y: ln.p.y + ln.d.y * ln.L * 1.1 } });
         if (axisCon) E.guides.push({ a: axisCon.q, b: q });
         return q;
@@ -133,9 +132,9 @@ export function planMode(E) {
     const n = pn.pts.length, a = pn.pts[i], b = pn.pts[j], L = dist(a, b);
     if (L < 20) return;
     const dir = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    let best = null, bd = thr() * 1.5;
+    let best = null, bd = thr();
     for (const ln of gutterLines(pn)) {
-      if (Math.abs(dir.x * ln.d.y - dir.y * ln.d.x) > Math.sin(8 * DEG)) continue; // not parallel enough
+      if (Math.abs(dir.x * ln.d.y - dir.y * ln.d.x) > Math.sin(5 * DEG)) continue; // not parallel enough
       const t = (mid.x - ln.p.x) * ln.d.x + (mid.y - ln.p.y) * ln.d.y;
       if (t < -ln.L * 0.2 || t > ln.L * 1.2) continue;
       const d = Math.abs((mid.x - ln.p.x) * ln.d.y - (mid.y - ln.p.y) * ln.d.x);
@@ -160,7 +159,7 @@ export function planMode(E) {
     return out;
   }
   /** Snap a moving box: whichever of its edges is nearest a guide. Returns the corrected delta. */
-  function snapBox(b, dx, dy, exclude) {
+  function snapBox(b, dx, dy, exclude, pts = null) {
     E.guides = [];
     if (!snapOn()) return { dx, dy };
     const { xs, ys } = guideLines(exclude);
@@ -168,6 +167,29 @@ export function planMode(E) {
     const bx = pick([b.x + dx, b.x1 + dx], xs), by = pick([b.y + dy, b.y1 + dy], ys);
     if (bx) { dx += bx.n - bx.v; E.guides.push({ x: bx.n }); }
     if (by) { dy += by.n - by.v; E.guides.push({ y: by.n }); }
+    // a slanted edge of the moving panel lies down one gutter away from a neighbour's parallel slant
+    if (pts) {
+      let best = null;
+      const n = pts.length;
+      for (let i = 0; i < n; i++) {
+        const a = { x: pts[i].x + dx, y: pts[i].y + dy }, c = { x: pts[(i + 1) % n].x + dx, y: pts[(i + 1) % n].y + dy };
+        const L = dist(a, c); if (L < 40 || Math.abs(a.x - c.x) < 0.5 || Math.abs(a.y - c.y) < 0.5) continue;
+        const dir = { x: (c.x - a.x) / L, y: (c.y - a.y) / L }, mid = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 };
+        for (const ln of gutterLines(exclude)) {
+          if (!ln.slanted || Math.abs(dir.x * ln.d.y - dir.y * ln.d.x) > Math.sin(2 * DEG)) continue;
+          const t = (mid.x - ln.p.x) * ln.d.x + (mid.y - ln.p.y) * ln.d.y;
+          if (t < -ln.L * 0.2 || t > ln.L * 1.2) continue;
+          const off = (mid.x - ln.p.x) * ln.n.x + (mid.y - ln.p.y) * ln.n.y; // distance from the gutter line
+          if (Math.abs(off) < thr() && (!best || Math.abs(off) < Math.abs(best.off))) best = { off, ln };
+        }
+      }
+      if (best) {
+        const { off, ln } = best;
+        dx -= off * ln.n.x; dy -= off * ln.n.y;
+        E.guides = E.guides.filter((g) => (Math.abs(ln.n.x) > Math.abs(ln.n.y) ? g.x == null : g.y == null));
+        E.guides.push({ a: { x: ln.p.x - ln.d.x * ln.L * 0.1, y: ln.p.y - ln.d.y * ln.L * 0.1 }, b: { x: ln.p.x + ln.d.x * ln.L * 1.1, y: ln.p.y + ln.d.y * ln.L * 1.1 } });
+      }
+    }
     return { dx, dy };
   }
 
@@ -199,13 +221,13 @@ export function planMode(E) {
     return [pn, ...made];
   }
   function splitBy(pn, a, b) {
-    const parts = splitWithGutter(pn.pts, a, b, gutterOf(E.s));
+    const parts = splitWithGutter(pn.pts, a, b, gutterAcross(E.s, a, b));
     if (!parts) return null;
     return replaceWith(pn, parts);
   }
   function splitN(pn, vertical, n) {
     E.commit();
-    const b = bounds(pn.pts), g = gutterOf(E.s);
+    const b = bounds(pn.pts), g = vertical ? gutterXY(E.s).x : gutterXY(E.s).y;
     const len = vertical ? b.w : b.h, piece = (len - (n - 1) * g) / n;
     if (piece < 20) { toast('Not enough room for that many panels'); return; }
     let cur = pn;
@@ -230,7 +252,7 @@ export function planMode(E) {
   }
   function addPanelSmart() {
     E.commit();
-    const s = E.s, m = s.margin, g = gutterOf(s);
+    const s = E.s, m = s.margin, g = gutterXY(s).y;
     let pts;
     if (!page.panels.length) pts = rectPts(m, m, s.pageW - 2 * m, s.pageH - 2 * m);
     else {
@@ -241,25 +263,8 @@ export function planMode(E) {
     const pn = addPanel(pts);
     E.sel = { panel: pn.id }; E.changed(); E.refreshSide();
   }
-  function applyLayout(polys) {
-    const old = page.panels;
-    const lost = old.slice(polys.length).filter((pn) => pn.notes.trim() || (pn.dialogue || '').trim() || pn.imgs.length);
-    const go = () => {
-      E.commit();
-      page.panels = polys.map((pts, i) => {
-        const pn = newPanel(clone(pts)), o = old[i];
-        if (o) {
-          pn.id = o.id; pn.notes = o.notes; pn.shot = o.shot || ''; pn.dialogue = o.dialogue || ''; pn.color = o.color;
-          const c0 = centroid(o.pts), c1 = centroid(pts);
-          pn.imgs = o.imgs.map((im) => ({ ...im, x: im.x + c1.x - c0.x, y: im.y + c1.y - c0.y }));
-        }
-        return pn;
-      });
-      for (const g of page.groups) if (g.panel && !page.panels.some((p) => p.id === g.panel)) g.panel = null;
-      E.sel = null; E.changed(); E.refreshSide();
-    };
-    if (lost.length) confirm('Replace the layout?', `The new layout has fewer panels. ${lost.length} panel${lost.length > 1 ? 's' : ''} with notes or images will be removed (you can undo this).`, 'Replace').then((ok) => ok && go());
-    else go();
+  async function applyLayout(polys) {
+    if (await applyLayoutToPage(page, polys, () => E.commit())) { E.sel = null; E.changed(); E.refreshSide(); }
   }
 
   // ------------------------------------------------------------------ pointer
@@ -281,7 +286,7 @@ export function planMode(E) {
     const d = drag;
     if (d.kind === 'split') {
       let b = p;
-      if (snapOn()) { const ang = Math.atan2(b.y - d.a.y, b.x - d.a.x), k = Math.round(ang / (90 * DEG)); if (Math.abs(ang - k * 90 * DEG) < 7 * DEG) b = k % 2 === 0 ? { x: b.x, y: d.a.y } : { x: d.a.x, y: b.y }; }
+      if (snapOn()) { const ang = Math.atan2(b.y - d.a.y, b.x - d.a.x), k = Math.round(ang / (90 * DEG)); if (Math.abs(ang - k * 90 * DEG) < 4 * DEG) b = k % 2 === 0 ? { x: b.x, y: d.a.y } : { x: d.a.x, y: b.y }; }
       d.b = b; E.redraw(); return;
     }
     if (d.kind === 'new') { let b = snapPoint(p); if (E.keys.shift) { const s = Math.max(Math.abs(b.x - d.a.x), Math.abs(b.y - d.a.y)); b = { x: d.a.x + Math.sign(b.x - d.a.x || 1) * s, y: d.a.y + Math.sign(b.y - d.a.y || 1) * s }; } d.b = b; E.redraw(); return; }
@@ -303,7 +308,7 @@ export function planMode(E) {
     } else if (d.kind === 'move') {
       let dx = p.x - d.p0.x, dy = p.y - d.p0.y;
       if (E.keys.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      ({ dx, dy } = snapBox(d.b0, dx, dy, d.pn));
+      ({ dx, dy } = snapBox(d.b0, dx, dy, d.pn, d.start));
       d.pn.pts = d.start.map((q) => ({ x: q.x + dx, y: q.y + dy }));
       // images and bubbles inside travel with the panel
       const ddx = dx - (d.ldx || 0), ddy = dy - (d.ldy || 0);
@@ -458,7 +463,7 @@ export function planMode(E) {
       ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.restore();
     }
     if (drag?.kind === 'split') {
-      const { a, b } = drag, g = gutterOf(s), len = dist(a, b) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+      const { a, b } = drag, g = gutterAcross(s, drag.a, drag.b), len = dist(a, b) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
       ctx.save(); ctx.strokeStyle = '#ff3d9a'; ctx.lineWidth = 2 / z;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       ctx.fillStyle = 'rgba(255,61,154,.18)'; ctx.beginPath();
@@ -495,18 +500,18 @@ export function planMode(E) {
       h('button.icon-btn.sm' + (G.show ? '.on' : ''), { title: G.show ? 'Hide guides' : 'Show guides', on: { click: () => { set({ show: !G.show }); E.refreshSide(); } } }, '▦'));
   }
   // ------------------------------------------------------------------ the sidebar: Panels · Page · Layouts
-  let tab = lsGet('comix.planTab', 'panels');
+  let tab = lsGet('comix.planTab', 'page');
+  if (tab === 'panels') tab = 'page';
   const setTab = (t) => { tab = t; lsSet('comix.planTab', t); E.refreshSide(); };
   function tabs(bar) {
     const t = (id, label) => h('button.side-tab' + (tab === id ? '.on' : ''), { role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', on: { click: () => setTab(id) } }, label);
-    bar.append(t('panels', `Panels · ${page.panels.length}`), t('page', 'Page'), t('layouts', 'Layouts'), h('span.grow'),
+    bar.append(t('page', 'Page'), t('layouts', 'Layouts'), h('span.grow'),
       h('button.side-tab', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, 'Copy script'));
   }
   function side(el, bar) {
     tabs(bar);
-    if (tab === 'page') return pageTab(el);
     if (tab === 'layouts') return layoutsTab(el);
-    panelsTab(el);
+    pageTab(el);
   }
   function pageTab(el) {
     const s = E.s;
@@ -521,7 +526,7 @@ export function planMode(E) {
           h('button.btn.small' + (E.tool === 'split' ? '.on' : ''), { title: 'Draw a cut across panels to split them (K)', on: { click: () => E.setTool(E.tool === 'split' ? 'select' : 'split') } }, '✂ Cut'),
           h('button.btn.small', { title: 'Number panels top to bottom, ' + (s.rtl ? 'right to left' : 'left to right'), on: { click: renumber } }, '⇅ Renumber')),
         guideControls(),
-        h('div.small.muted', `Margin ${s.margin} px · gutter ${gutterOf(s)} px · ${s.pageW} × ${s.pageH} (⚙ comic settings)`)),
+        h('div.small.muted', `Margin ${s.margin} px · gutter ${gutterLabel(s)} px · ${s.pageW} × ${s.pageH} (⚙ comic settings)`)),
       h('div.section', h('div.label', 'Script out'),
         h('div.row.wrap',
           h('button.btn.small', { title: 'Copy this page’s panel texts as Markdown', on: { click: () => copyText(pageMarkdown(E.project, page)) } }, '⧉ Copy'),
@@ -534,36 +539,6 @@ export function planMode(E) {
       presetGrid(E.project, applyLayout, { onDelete: (ul) => { deleteUserLayout(ul.id); E.refreshSide(); } }),
       h('div.row', h('button.btn.small', { on: { click: async () => { const n = await prompt('Save layout', 'My layout', 'Saved layouts are available in every comic.'); if (n) { saveUserLayout(n, page.panels, E.s); toast('Layout saved'); E.refreshSide(); } } } }, '★ Save this page’s layout'))));
   }
-  function panelsTab(el) {
-    const selPn = E.panel(E.sel?.panel);
-    page.panels.forEach((pn, i) => {
-      const focusMe = () => { if (E.sel?.panel !== pn.id) { E.sel = { panel: pn.id }; scrollNote(pn); E.redraw(); rebuildFloat(); } };
-      const shot = selectEl([['', 'Shot…'], ...SHOTS.map(([c, l]) => [c, l])], pn.shot || '', (v) => { E.commit('shot'); pn.shot = v; E.changed(); rebuildFloat(); }, 'Shot type');
-      shot.classList.add('shot-select'); shot.addEventListener('focus', focusMe);
-      const cntText = (k) => (k ? `${k} line${k > 1 ? 's' : ''}` : 'no lines');
-      const cnt = h('span.small.muted', { style: { whiteSpace: 'nowrap' } }, cntText(dialogueCount(pn)));
-      el.append(h('div.panel-card' + (pn === selPn ? '.sel' : ''), { dataset: { id: pn.id } },
-        h('div.panel-card-head',
-          h('div.n', { title: 'Select panel', on: { click: () => { E.sel = { panel: pn.id }; E.refreshSide(); E.redraw(); } } }, i + 1),
-          shot,
-          h('span.grow'),
-          cnt,
-          h('button.icon-btn.sm', { title: 'Earlier in reading order', 'aria-label': 'Earlier', disabled: i === 0, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i - 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▲'),
-          h('button.icon-btn.sm', { title: 'Later in reading order', 'aria-label': 'Later', disabled: i === page.panels.length - 1, on: { click: () => { E.commit(); page.panels.splice(i, 1); page.panels.splice(i + 1, 0, pn); E.changed(); E.refreshSide(); } } }, '▼')),
-        autoGrow(h('textarea.input.desc', {
-          placeholder: 'What we see: setting, who is where, the action, the mood…', value: pn.notes, dataset: { key: 'note-' + pn.id },
-          on: { input: (e) => { pn.notes = e.target.value; app.save(); E.redraw(); }, focus: focusMe },
-        })),
-        autoGrow(h('textarea.input.dialogue', {
-          placeholder: 'Dialogue, one line each — NAME: line  ·  CAPTION: …  ·  SFX: …', value: pn.dialogue || '', dataset: { key: 'dlg-' + pn.id },
-          title: 'In Assemble, each line can become a speech bubble with one click',
-          on: { input: (e) => { pn.dialogue = e.target.value; app.save(); cnt.textContent = cntText(dialogueCount(pn)); }, focus: focusMe },
-        }))));
-    });
-    if (!page.panels.length) el.append(h('div.empty', 'No panels yet — open Layouts or drag on the page.'));
-    else el.append(h('p.small.muted', { style: { margin: '0 2px' } }, 'Drag on empty space for a new panel; drag a panel, an edge or a corner to shape it. Double-click an edge to add a corner. Alt: no snapping. Two fingers pan and zoom.'));
-  }
-  const dialogueCount = (pn) => String(pn.dialogue || '').split('\n').filter((l) => l.trim()).length;
 
   // ------------------------------------------------------------------ the floating bar of the selected panel
   function float(el) {
@@ -589,28 +564,9 @@ export function planMode(E) {
     return [
       h('button.chip' + (state.settings.snap ? '.on' : ''), { title: 'Snapping (hold Alt to override)', on: { click: () => { setSettings({ snap: !state.settings.snap }); E.refreshSide(); } } }, state.settings.snap ? 'Snap on' : 'Snap off'),
       h('button.chip' + (G.show && (G.cols || G.rows) ? '.on' : ''), { title: 'Row / column guides — set them in the Page tab', on: { click: () => { if (!G.cols && !G.rows) { setTab('page'); E.showPane('right'); return; } G.show = !G.show; app.save(); E.refreshSide(); E.redraw(); } } }, `Guides ${G.cols || 0} × ${G.rows || 0}`),
-      h('button.chip', { title: 'Margin and gutter (comic settings)', on: { click: () => app.openSettings?.() } }, `Margin ${s.margin} · Gutter ${gutterOf(s)}`),
+      h('button.chip', { title: 'Margin and gutter (comic settings)', on: { click: () => app.openSettings?.() } }, `Margin ${s.margin} · Gutter ${gutterLabel(s)}`),
     ];
   }
-
-  // ------------------------------------------------------------------ page strip (left)
-  const thumbs = new Map();
-  function strip() {
-    const P = E.project, box = h('div.page-strip', { 'aria-label': 'Pages' }, h('div.label', 'Pages'));
-    P.pages.forEach((pg, i) => {
-      const cv = thumbs.get(pg.id) || renderThumb(P, pg, 84);
-      thumbs.set(pg.id, cv);
-      const st = STATUS_DOT[pg.status] || '#8FD0FF';
-      box.append(h('button.strip-page' + (pg === page ? '.cur' : ''), { title: `${i + 1}. ${pg.name}`, on: { click: () => { if (pg !== page) app.go('editor', P, pg.id, 'plan'); } } },
-        h('span.strip-thumb', cv), h('span.strip-label', h('span.dot', { style: { background: st } }), `${i + 1}`)));
-    });
-    box.append(h('button.btn.small.block', { title: 'Add a page after this one', on: { click: async () => { if (await addPageAt(P, P.pages.indexOf(page) + 1)) { const pg = P.pages[P.pages.indexOf(page) + 1]; app.go('editor', P, pg.id, 'plan'); } } } }, '＋ Page'));
-    return box;
-  }
-  const refreshThumb = debounce(() => {
-    const cv = renderThumb(E.project, page, 84); thumbs.set(page.id, cv);
-    const slot = E.left.querySelector('.strip-page.cur .strip-thumb'); if (slot) slot.replaceChildren(cv);
-  }, 500);
 
   return {
     tools: () => [
@@ -621,9 +577,8 @@ export function planMode(E) {
       { icon: '＋', title: 'Add a panel in the free space', action: addPanelSmart },
       { icon: state.settings.snap ? '🧲' : '⊘', title: 'Snapping ' + (state.settings.snap ? 'on' : 'off') + ' (hold Alt to override)', action: () => { setSettings({ snap: !state.settings.snap }); E.setTool(E.tool); toast('Snapping ' + (state.settings.snap ? 'on' : 'off')); } },
     ],
-    enter() { E.left.replaceChildren(strip()); E.setHint('Plan: drag on empty space for a new panel, edges to resize, corners to reshape. Tab → Assemble.'); setTimeout(() => E.setHint(''), 6000); },
-    leave() { E.left.replaceChildren(); },
-    changed: refreshThumb,
+    enter() { E.setHint('Editing panels: drag corners and edges, drag on empty space for a new panel, ✂ to cut. Tab or Esc when done.'); setTimeout(() => E.setHint(''), 7000); },
+    leave() { drag = null; },
     cancel() { if (drag?.start && drag.pn) drag.pn.pts = drag.start; drag = null; E.redraw(); },
     float, floatAnchor, chips,
     toolChanged() { E.setHint(E.tool === 'split' ? 'Drag a line across one or more panels to cut them. It snaps straight near 0° / 90°.' : E.tool === 'panel' ? 'Drag to draw a new panel. Shift: square.' : ''); },
